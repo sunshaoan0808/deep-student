@@ -21,14 +21,16 @@ function row(key: string, order: number, definition: Omit<NotesTreeRow, 'id' | '
 
 const always = () => true;
 const isResource = (c: NotesTreeMenuContext) => c.item.kind !== 'folder';
+/** 可进工作区标签页/可收藏的文档资源；`file` 叶子只能开预览窗。 */
+const isDocument = (c: NotesTreeMenuContext) => c.item.kind === 'note' || c.item.kind === 'mindmap';
 const deletable = (c: NotesTreeMenuContext) => c.canDelete;
 
 export const notesTreeMenuRows: readonly NotesTreeRow[] = [
   row('open', 10, { labelKey: 'notesWorkspace.context.open', visible: isResource, run: (c) => c.actions.open(c.item) }),
-  row('open-split', 20, { labelKey: 'notesWorkspace.context.openSplit', visible: isResource, run: (c) => c.actions.openInSplit(c.item) }),
+  row('open-split', 20, { labelKey: 'notesWorkspace.context.openSplit', visible: isDocument, run: (c) => c.actions.openInSplit(c.item) }),
   row('favorite', 30, {
     labelKey: (c) => (c.actions.isFavorite(c.item) ? 'notesWorkspace.context.unfavorite' : 'notesWorkspace.context.favorite'),
-    visible: isResource,
+    visible: isDocument,
     run: (c) => c.actions.setFavorite(c.item, !c.actions.isFavorite(c.item)),
   }),
   row('rename', 40, { labelKey: 'notesWorkspace.context.rename', visible: (c) => c.item.canRename !== false, run: (c) => c.beginRename() }),

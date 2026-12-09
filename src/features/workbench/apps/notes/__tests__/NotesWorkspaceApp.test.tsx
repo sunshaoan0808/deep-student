@@ -63,6 +63,9 @@ const { syncWikiLinksAfterNoteRename, showGlobalNotification } = vi.hoisted(() =
 
 vi.mock('../wikilinkRenameSync', () => ({ syncWikiLinksAfterNoteRename }));
 
+const mockOpenFilePreview = vi.hoisted(() => vi.fn());
+vi.mock('../../preview/openFilePreview', () => ({ openFilePreview: mockOpenFilePreview }));
+
 vi.mock('@/components/UnifiedNotification', () => ({ showGlobalNotification }));
 
 vi.mock('@/utils/notesApi', () => ({
@@ -185,6 +188,7 @@ async function openThreeWorkspaceTabs(): Promise<void> {
 
 describe('NotesWorkspaceApp', () => {
   beforeEach(() => {
+    mockOpenFilePreview.mockClear();
     panelProps.length = 0;
     for (const key of Object.keys(panelMountCounts)) delete panelMountCounts[key];
     mindmapProps.length = 0;
@@ -807,7 +811,7 @@ describe('NotesWorkspaceApp', () => {
 
     expect(screen.queryByLabelText(/正在读取文件|Loading files/)).toBeNull();
     expect(await screen.findByRole('treeitem', { name: /External folder/ })).toBeInTheDocument();
-    expect(vi.mocked(dstu.list)).toHaveBeenCalledTimes(listCallsBeforeEvent + 2);
+    expect(vi.mocked(dstu.list)).toHaveBeenCalledTimes(listCallsBeforeEvent + 4);
     expect(courseFolder).toHaveAttribute('aria-expanded', 'false');
     expect(tree.scrollTop).toBe(24);
     expect(tree).toHaveAttribute('aria-busy', 'false');
@@ -1251,16 +1255,44 @@ describe('NotesWorkspaceApp', () => {
     await waitFor(() => expect(folder).toHaveAttribute('aria-expanded', 'false'));
   });
 
+  it('lists file resources in the tree and opens the preview window instead of a tab', async () => {
+    vi.mocked(dstu.list).mockImplementation((_path, options) => {
+      const typeFilter = (options as { typeFilter?: string } | undefined)?.typeFilter;
+      if (typeFilter === 'file') {
+        return Promise.resolve({
+          ok: true,
+          value: [{ id: 'file_smt', name: 'smt.pdf', path: '/file_smt', type: 'file', createdAt: 1, updatedAt: 1 }],
+        }) as never;
+      }
+      return Promise.resolve({ ok: true, value: [] }) as never;
+    });
+
+    render(<NotesWorkspaceApp {...props()} />);
+
+    const fileNode = await screen.findByRole('treeitem', { name: /smt\.pdf/ });
+    fireEvent.click(fileNode);
+
+    await waitFor(() => expect(mockOpenFilePreview).toHaveBeenCalledWith('file_smt'));
+  });
+
   it('finishes the initial loading state when a silent refresh supersedes it', async () => {
     let resolveInitialNotes!: (value: unknown) => void;
     let resolveInitialMindmaps!: (value: unknown) => void;
+    let resolveInitialFiles!: (value: unknown) => void;
+    let resolveInitialTextbooks!: (value: unknown) => void;
     let resolveRefreshNotes!: (value: unknown) => void;
     let resolveRefreshMindmaps!: (value: unknown) => void;
+    let resolveRefreshFiles!: (value: unknown) => void;
+    let resolveRefreshTextbooks!: (value: unknown) => void;
     const pending = [
       new Promise((resolve) => { resolveInitialNotes = resolve; }),
       new Promise((resolve) => { resolveInitialMindmaps = resolve; }),
+      new Promise((resolve) => { resolveInitialFiles = resolve; }),
+      new Promise((resolve) => { resolveInitialTextbooks = resolve; }),
       new Promise((resolve) => { resolveRefreshNotes = resolve; }),
       new Promise((resolve) => { resolveRefreshMindmaps = resolve; }),
+      new Promise((resolve) => { resolveRefreshFiles = resolve; }),
+      new Promise((resolve) => { resolveRefreshTextbooks = resolve; }),
     ];
     vi.mocked(dstu.list).mockImplementation((_path, options) => {
       if (options && typeof options === 'object' && 'isFavorite' in options && options.isFavorite) {
@@ -1270,13 +1302,16 @@ describe('NotesWorkspaceApp', () => {
     });
 
     render(<NotesWorkspaceApp {...props()} />);
-    await waitFor(() => expect(dstu.list).toHaveBeenCalledTimes(3));
-    act(() => window.dispatchEvent(new Event(DSTU_FOLDER_CHANGE_EVENT)));
+    // 初始加载：note / mindmap / file / textbook 四条列表
     await waitFor(() => expect(dstu.list).toHaveBeenCalledTimes(5));
+    act(() => window.dispatchEvent(new Event(DSTU_FOLDER_CHANGE_EVENT)));
+    await waitFor(() => expect(dstu.list).toHaveBeenCalledTimes(9));
 
     await act(async () => {
       resolveRefreshNotes({ ok: true, value: [] });
       resolveRefreshMindmaps({ ok: true, value: [] });
+      resolveRefreshFiles({ ok: true, value: [] });
+      resolveRefreshTextbooks({ ok: true, value: [] });
     });
     expect(await screen.findByText(/还没有笔记|No notes yet/)).toBeInTheDocument();
     expect(screen.getByRole('tree')).toHaveAttribute('aria-busy', 'false');
@@ -1284,6 +1319,7 @@ describe('NotesWorkspaceApp', () => {
     await act(async () => {
       resolveInitialNotes({ ok: true, value: [] });
       resolveInitialMindmaps({ ok: true, value: [] });
+      resolveInitialFiles({ ok: true, value: [] });
     });
   });
 

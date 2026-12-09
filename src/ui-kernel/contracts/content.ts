@@ -58,7 +58,8 @@ export interface ContentMenuContext extends LearningHubContextMenuProps {
 export interface NotesTreeMenuItem {
   id: string;
   name: string;
-  kind: 'folder' | 'note' | 'mindmap';
+  /** `file` 为只读文件叶子（PDF 等），只有「打开/移动」，不能重命名或在编辑器里编辑。 */
+  kind: 'folder' | 'note' | 'mindmap' | 'file';
   favorite?: boolean;
   path?: string;
   canRename?: boolean;

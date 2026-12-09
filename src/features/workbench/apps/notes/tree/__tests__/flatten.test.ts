@@ -18,6 +18,32 @@ function folder(
 }
 
 describe('mapWorkspaceTreeFolder', () => {
+  it('keeps file resources as read-only leaves (PDF 等文件的预览入口)', () => {
+    const root = folder({
+      name: '',
+      path: '/',
+      folders: new Map(),
+      resources: [{ id: 'file_smt', name: 'smt.pdf', type: 'file' }],
+    });
+
+    const items = mapWorkspaceTreeFolder(root);
+    expect(items).toHaveLength(1);
+    expect(items[0]).toMatchObject({ id: 'file_smt', kind: 'file', name: 'smt.pdf', canRename: false });
+  });
+
+  it('treats textbook nodes (PDF) as file leaves too', () => {
+    const root = folder({
+      name: '',
+      path: '/',
+      folders: new Map(),
+      resources: [{ id: 'file_book', name: 'book.pdf', type: 'textbook' }],
+    });
+
+    const items = mapWorkspaceTreeFolder(root);
+    expect(items).toHaveLength(1);
+    expect(items[0]).toMatchObject({ id: 'file_book', kind: 'file', canRename: false });
+  });
+
   it('maps virtual root children into NotesWorkspaceTreeItem[]', () => {
     const child = folder({
       id: 'fld_a',

@@ -4,6 +4,7 @@ import type {
   WorkspaceTreeCustomOrder,
   WorkspaceTreeSortMode,
 } from './types';
+import { treeResourceType } from './types';
 import {
   ATTACHMENT_FOLDER_LABEL_KEY,
   ATTACHMENT_ROOT_DEFAULT_TITLE,
@@ -208,17 +209,23 @@ function mapResources(
   resources: WorkspaceTreeFolderSource['resources'],
 ): NotesWorkspaceTreeItem[] {
   return [...resources]
-    .filter((resource) => resource.type === 'note' || resource.type === 'mindmap')
+    .filter((resource) => treeResourceType(resource.type) !== null)
     .sort((a, b) => a.name.localeCompare(b.name))
-    .map((resource) => ({
-      id: resource.id,
-      name: resource.name,
-      kind: resource.type as 'note' | 'mindmap',
-      favorite: resolveResourceFavorite(resource),
-      ...(typeof resource.updatedAt === 'number' ? { updatedAt: resource.updatedAt } : {}),
-      canRename: true,
-      canMove: true,
-    } satisfies NotesWorkspaceTreeItem));
+    .map((resource) => {
+      // 文件叶子不进笔记标签页：重命名/删除走文件应用，树里只允许拖动归档。
+      // PDF 在后端是 textbook 节点，统一映射成 'file' 叶子。
+      const kind = treeResourceType(resource.type) ?? 'file';
+      const isFileLeaf = kind === 'file';
+      return {
+        id: resource.id,
+        name: resource.name,
+        kind,
+        favorite: resolveResourceFavorite(resource),
+        ...(typeof resource.updatedAt === 'number' ? { updatedAt: resource.updatedAt } : {}),
+        canRename: !isFileLeaf,
+        canMove: true,
+      } satisfies NotesWorkspaceTreeItem;
+    });
 }
 
 function compareByDefaultTreeOrder(a: NotesWorkspaceTreeItem, b: NotesWorkspaceTreeItem): number {

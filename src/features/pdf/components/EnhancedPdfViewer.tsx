@@ -1362,24 +1362,20 @@ const EnhancedPdfViewerImpl: React.FC<EnhancedPdfViewerProps> = ({
     // 加载目录，但把海量条目的 destination/pageIndex 解析延后并按空闲分块让出，
     // 避免 100+ 节点目录在首屏加载或深页跳转时阻塞 PDF.js worker 渲染队列。
     // （点击目录项时 handleOutlineClick 本就支持按需即时解析 item.dest）
+    const applyStoredOutline = (stored: StoredPdfOutlineNode[] | null): boolean => {
+      if (isStaleDoc() || !stored || stored.length === 0) return false;
+      const pages = new Map<string, number>();
+      const items = storedOutlineToItems(stored, pages);
+      if (items.length === 0) return false;
+      setOutline(items);
+      setOutlinePages(pages);
+      return true;
+    };
+
+    const loadEmbeddedOutline = () => {
     pdf.getOutline().then((outlineItems) => {
       if (isStaleDoc()) return;
-      if (!outlineItems || outlineItems.length === 0) {
-        // 自带书签为空（排版工具导出/扫描件常见）：用抽取文本时落库的目录兜底。
-        // 页码在后端已算好（1-based），不需要再解析 dest。
-        if (outlineFileId) {
-          void getPdfOutline(outlineFileId).then((stored) => {
-            if (isStaleDoc() || !stored || stored.length === 0) return;
-            const pages = new Map<string, number>();
-            const items = storedOutlineToItems(stored, pages);
-            if (items.length === 0) return;
-            setOutline(items);
-            setOutlinePages(pages);
-          });
-        }
-        return;
-      }
-      setOutline(outlineItems as OutlineItem[]);
+      setOutline((outlineItems ?? []) as OutlineItem[]);
 
       const flatEntries: Array<{ path: string; dest: OutlineItem['dest'] }> = [];
       const collect = (items: OutlineItem[], prefix: string) => {
@@ -1441,6 +1437,22 @@ const EnhancedPdfViewerImpl: React.FC<EnhancedPdfViewerProps> = ({
     }).catch(() => {
       // 忽略目录加载错误
     });
+    };
+
+    // 目录来源优先级：落库的 vfs 目录（TOC/排版抽取，已滤掉页眉噪声）
+    // 先于 PDF 自带书签；自带书签缺失或解析失败时才回退。
+    if (outlineFileId) {
+      void getPdfOutline(outlineFileId)
+        .then((stored) => {
+          if (applyStoredOutline(stored)) return;
+          loadEmbeddedOutline();
+        })
+        .catch(() => {
+          if (!isStaleDoc()) loadEmbeddedOutline();
+        });
+    } else {
+      loadEmbeddedOutline();
+    }
   }, [cancelOutlineResolution, scheduleIdle, outlineFileId]);
 
   // 旋转页面（顺时针 / 逆时针）

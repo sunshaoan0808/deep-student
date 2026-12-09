@@ -134,6 +134,7 @@ import {
   resourceType,
   shouldCloseRightSplitOnTabClose,
   treeResourceKey,
+  treeResourceType,
   writePersistedWorkspaceState,
   type CloseTabOptions,
   type PersistedWorkspaceState,
@@ -149,6 +150,7 @@ import {
 import { WorkspaceTabContextMenu, WorkspaceTabs } from './components/WorkspaceTabStrip';
 import { WorkspacePane } from './components/WorkspacePane';
 import { WorkspaceExplorer } from './components/WorkspaceExplorer';
+import { openFilePreview } from '../preview/openFilePreview';
 
 const LazyNotesBacklinksPanel = React.lazy(() =>
   import('./NotesBacklinksPanel').then((mod) => ({ default: mod.NotesBacklinksPanel })),
@@ -611,12 +613,17 @@ export const NotesWorkspaceApp: React.FC<AppWindowProps> = ({
     try {
       const foldersRequest = folderApi?.listFolders?.() ?? Promise.resolve(null);
       const folderTreeRequest = folderApi?.getFolderTree?.() ?? Promise.resolve(null);
-      const [notesResult, mindmapsResult, foldersResult, folderTreeResult] = await Promise.all([
-        listWorkspaceResources('note'),
-        listWorkspaceResources('mindmap'),
-        foldersRequest,
-        folderTreeRequest,
-      ]);
+      const [notesResult, mindmapsResult, filesResult, textbooksResult, foldersResult, folderTreeResult] =
+        await Promise.all([
+          listWorkspaceResources('note'),
+          listWorkspaceResources('mindmap'),
+          // 文件（PDF/图片等）只读进树，不进标签页；失败时降级为空，不拖垮整棵树。
+          // PDF 在后端是 textbook 节点，普通附件是 file 节点，两者都算「文件叶子」。
+          listWorkspaceResources('file'),
+          listWorkspaceResources('textbook'),
+          foldersRequest,
+          folderTreeRequest,
+        ]);
       if (requestSequence !== loadSequenceRef.current) return;
 
       const reportLoadFailure = (message: string) => {
@@ -633,13 +640,18 @@ export const NotesWorkspaceApp: React.FC<AppWindowProps> = ({
         return;
       }
 
+      const fileNodes = [
+        ...(filesResult.ok ? filesResult.nodes : []),
+        ...(textbooksResult.ok ? textbooksResult.nodes : []),
+      ];
       const byId = new Map<string, DstuNode>();
-      for (const node of [...notesResult.nodes, ...mindmapsResult.nodes]) {
-        if (resourceType(node.type)) byId.set(node.id, node);
+      for (const node of [...notesResult.nodes, ...mindmapsResult.nodes, ...fileNodes]) {
+        if (treeResourceType(node.type)) byId.set(node.id, node);
       }
       const nextResources = [...byId.values()];
       // 命中上限（或后续分页失败）时明确告知，不再静默丢文件；同一截断态只提示一次
-      const truncated = notesResult.truncated || mindmapsResult.truncated;
+      const truncated = notesResult.truncated || mindmapsResult.truncated
+        || filesResult.truncated || textbooksResult.truncated;
       if (truncated && !truncationNotifiedRef.current) {
         truncationNotifiedRef.current = true;
         showGlobalNotification('warning', t('notesWorkspace.tree.truncated', {
@@ -1670,6 +1682,11 @@ export const NotesWorkspaceApp: React.FC<AppWindowProps> = ({
     node: DstuNode,
     context?: { mode: NotesSearchMode; query: string },
   ) => {
+    if (node.type === 'file') {
+      openFilePreview(node.id);
+      if (sizeClassRef.current === 'compact') setExplorerOpen(false);
+      return;
+    }
     const type = resourceType(node.type);
     if (!type) return;
     await openResource({ type, id: node.id }, node.name);
@@ -1972,6 +1989,12 @@ export const NotesWorkspaceApp: React.FC<AppWindowProps> = ({
   const openTreeItem = useCallback((id: string) => {
     const item = findItemById(treeItems, id);
     if (!item || item.kind === 'folder') return;
+    // 文件叶子没有编辑器：交给文件预览窗（PDF 阅读器等），不占标签页
+    if (item.kind === 'file') {
+      openFilePreview(item.id);
+      closeExplorerIfCompact();
+      return;
+    }
     void openResource({ type: item.kind, id: item.id }, item.name);
     closeExplorerIfCompact();
   }, [closeExplorerIfCompact, openResource, treeItems]);

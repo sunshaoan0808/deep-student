@@ -1,5 +1,21 @@
 /** Workspace tree node kinds aligned with DSTU note / mindmap / folder. */
-export type NotesWorkspaceTreeItemKind = 'folder' | 'note' | 'mindmap';
+export type NotesWorkspaceTreeItemKind = 'folder' | 'note' | 'mindmap' | 'file';
+
+/** 树里以「文件叶子」呈现的 DSTU 节点类型（PDF 在后端是 textbook，图片是 image）。 */
+export const FILE_NODE_TYPES = ['file', 'textbook', 'image'] as const;
+export type FileNodeType = (typeof FILE_NODE_TYPES)[number];
+
+/** 树可展示的资源类型：note/mindmap 可进标签页，file 只作只读叶子。 */
+export type TreeResourceType = 'note' | 'mindmap' | 'file';
+
+export function isFileNodeType(value: unknown): value is FileNodeType {
+  return typeof value === 'string' && (FILE_NODE_TYPES as readonly string[]).includes(value);
+}
+
+export function treeResourceType(value: unknown): TreeResourceType | null {
+  if (value === 'note' || value === 'mindmap') return value;
+  return isFileNodeType(value) ? 'file' : null;
+}
 
 export type NotesWorkspaceDropPosition = 'before' | 'after' | 'inside';
 

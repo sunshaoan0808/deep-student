@@ -145,6 +145,16 @@ export type ListWorkspaceResourcesResult =
 export const resourceType = (value: unknown): ResourceType | null =>
   value === 'note' || value === 'mindmap' ? value : null;
 
+/**
+ * 文件树可展示的资源类型。
+ * note / mindmap 可进工作区标签页；file（PDF、图片等）只作叶子节点，
+ * 激活时交给文件预览应用开窗，不占标签页。
+ */
+import { FILE_NODE_TYPES, treeResourceType, type FileNodeType, type TreeResourceType } from './tree/types';
+
+export type { FileNodeType, TreeResourceType };
+export { FILE_NODE_TYPES, treeResourceType };
+
 export const treeResourceKey = (type: string, id: string): string => `${type}:${id}`;
 
 export const SPLIT_MIRROR_KEY_SUFFIX = '#split';
@@ -183,7 +193,9 @@ export function getTabSaveState(tab: WorkspaceTab, windowId: string): SaveState 
 }
 
 /** 分页拉全某类型资源；命中总上限或后续页失败时返回已取到的部分并标记截断。 */
-export async function listWorkspaceResources(typeFilter: ResourceType): Promise<ListWorkspaceResourcesResult> {
+export async function listWorkspaceResources(
+  typeFilter: TreeResourceType | FileNodeType,
+): Promise<ListWorkspaceResourcesResult> {
   const nodes: DstuNode[] = [];
   let offset = 0;
   for (;;) {
@@ -282,7 +294,7 @@ export function getFolderMembership(treeNodes: readonly FolderTreeNode[]): Reado
   const visit = (nodes: readonly FolderTreeNode[]) => {
     for (const node of nodes) {
       for (const item of node.items) {
-        if (resourceType(item.itemType)) {
+        if (treeResourceType(item.itemType)) {
           membership.set(treeResourceKey(item.itemType, item.itemId), node.folder.id);
         }
       }
@@ -358,7 +370,7 @@ export function buildTree(
   }
 
   for (const node of nodes) {
-    const type = resourceType(node.type);
+    const type = treeResourceType(node.type);
     if (!type) continue;
     const folderId = resourceFolderIds.get(treeResourceKey(type, node.id));
     const folder = folderId ? foldersById.get(folderId) : undefined;
@@ -772,6 +784,8 @@ export function resolveExplorerDeleteTargets(
 ): ExplorerTarget[] {
   const targets: ExplorerTarget[] = [];
   for (const item of items) {
+    // 文件（PDF/图片等）不归笔记删除对话框管，删除入口在文件应用里
+    if (item.kind === 'file') continue;
     if (item.kind === 'folder') {
       if (!isStableVfsFolderId(item.id)) continue;
       targets.push({ kind: 'folder', id: item.id, name: item.name, path: item.path ?? item.id });

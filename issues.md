@@ -177,3 +177,32 @@ NODE_OPTIONS=--max-old-space-size=3072 node ./node_modules/eslint/bin/eslint.js 
 - 断言加 `expect(message).not.toContain('vfsMaintenance')`，防止回归成「被缺服务掩盖的假失败」。
 
 **验证**：`host/plugins/backup/tests` → **56 文件 / 625 用例通过**（4 skipped），此前 1 红；本机 root 下 15/15 全绿；eslint 0；tsc 0。
+
+## 15. 笔记工作区文件树看不到 PDF（已修）
+
+**现象**：`Read & Note` 左侧树里只有笔记/思维导图，「PDF 教材」文件夹是空的；顶部 `Search files…` 搜 `smt` 显示 `0 matches`，而 Files 应用里 4 本 PDF 都在。
+
+**病根**：`workspaceTreeModel.resourceType()` 的白名单只有 `note | mindmap`，`buildTree` / `getFolderMembership` / `filterWorkspaceResources` 一律把 `file` 丢掉——`folder_items` 里明明有 4 条 `item_type='file'` 的挂载记录。
+
+**修法**：
+- 新增 `TreeResourceType = 'note' | 'mindmap' | 'file'` 与 `treeResourceType()`（放在 `tree/types.ts`，避开 model↔flatten 循环依赖），树构建/归属/搜索建议都走它。
+- **坑**：PDF 在后端 `fileToDstuNode` 里被转成 `textbook` 节点，只拉 `typeFilter='file'` 仍然空。`FILE_NODE_TYPES = ['file','textbook','image']`，树里统一映射成 `file` 叶子。
+- `NotesWorkspaceApp.loadResources` 并行拉四条列表（note / mindmap / file / textbook，文件类失败降级为空，不拖垮整棵树）。
+- `file` 是只读叶子：`kind='file'`、`canRename:false`；激活（单击/双击/右键「打开」/搜索命中/分屏）统一走 `openFilePreview()` 开文件预览窗，不占标签页。
+- 右键菜单：`file` 只留「打开」，隐藏分屏/收藏/删除（`isDocument` + `canDelete` 判定）。
+
+**真机验证**（2026-12-09，重建 web 后）：`Read & Note` 树里「PDF 教材」下稳定列出 01-tiku / 02-qi-pbga / 03-sanapala / smt.pdf 四个 `kind:'file'` 叶子；单击 `smt.pdf` 直接弹出预览窗（第 3 个 `.wb-window`，`smt.pdf / 460`），不再需要先切到 Files 应用。
+
+**验证**：`flatten.test.ts` 6/6、`workspaceTreeModel.test.ts` 23/23、`NotesWorkspaceApp.test.tsx` 67/67（新增「点 smt.pdf → openFilePreview」用例）。
+
+## 16. PDF 阅读器目录用自带书签，混入页眉噪声（已修）
+
+**现象**：预览 `smt.pdf` 时左侧目录里出现「S M T 核心工艺解析与 案例分析（第4 版）」这种页眉行，章节层级也不稳；我们自己抽的干净 TOC（200 节点 / 16 个一级章）没被用上。
+
+**病根**：`EnhancedPdfViewer` 只在 `pdf.getOutline()` 返回空时才回退到落库 `outline_json`。
+
+**修法**：目录来源优先级反转——先取 `vfs_get_pdf_outline`（落库 v3 目录，TOC/排版抽取 + 已滤页眉），取不到才回退 PDF 自带书签；自带书签的页码解析仍走原 `dest` 逻辑。
+
+**真机验证**（2026-12-09）：在 `smt.pdf` 预览窗打开「Document navigation」，侧栏首项即 `第 1 章 表面组装技术基础`，其后 `1.1 电子封装工程 / 1.2 表面组装技术 / …`，**没有** `S M T 核 心 工 艺 解 析 与 案 例 分 析（第 4 版）` 这类页眉噪声；点「第 2 章 工艺辅料」阅读器跳到 `Page 70 / 460`（印刷页 69 + 偏移 1），与落库页码一致。
+
+**验证**：`pdfViewerOodRegressions.test.tsx` 12/12，新增用例构造「书签是页眉、落库目录是第 1 章」场景，断言渲染章节且页眉噪声不出现。

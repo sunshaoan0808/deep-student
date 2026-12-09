@@ -3,6 +3,7 @@ import { useSortable } from '@dnd-kit/sortable';
 import { CSS } from '@dnd-kit/utilities';
 import {
   CaretDown,
+  FilePdf,
   FileText,
   FolderSimple,
   DotsThree,
@@ -200,7 +201,9 @@ export const TreeRow = React.memo(function TreeRow({
     ? t('workbench:notesWorkspace.tree.folder', { name: displayName })
     : item.kind === 'mindmap'
       ? t('workbench:notesWorkspace.tree.mindmap', { name: item.name })
-      : t('workbench:notesWorkspace.tree.note', { name: item.name });
+      : item.kind === 'file'
+        ? t('workbench:notesWorkspace.tree.file', { name: item.name, defaultValue: 'File {{name}}' })
+        : t('workbench:notesWorkspace.tree.note', { name: item.name });
 
   return (
     <div
@@ -272,6 +275,8 @@ export const TreeRow = React.memo(function TreeRow({
           <FolderSimple size={15} weight="fill" />
         ) : item.kind === 'mindmap' ? (
           <TreeStructure size={15} />
+        ) : item.kind === 'file' ? (
+          <FilePdf size={15} />
         ) : (
           <NoteGlyph noteId={item.id} size={15} fallback={<FileText size={15} />} />
         )}

@@ -35,6 +35,8 @@ const mockState = vi.hoisted(() => ({
     numPages: 12,
     pageTexts: new Map<number, string>(),
     intrinsicRotate: 0,
+    /** PDF 自带书签（pdf.getOutline 的返回值）；null 表示无书签 */
+    bookmarks: null as unknown[] | null,
   },
   pageRenderLog: [] as Array<{
     pageNumber: number;
@@ -177,7 +179,7 @@ vi.mock('react-pdf', () => {
       const fakeDoc = {
         numPages: cfg.numPages,
         destroy: vi.fn(),
-        getOutline: vi.fn(async () => null),
+        getOutline: vi.fn(async () => cfg.bookmarks ?? null),
         getData: vi.fn(async () => new Uint8Array([0x25, 0x50, 0x44, 0x46, 0x2d])),
         getPage: vi.fn(async (pageNum: number) => ({
           pageNumber: pageNum,
@@ -252,6 +254,7 @@ describe('PDF Viewer OOD Regressions (G13 + G14)', () => {
       numPages: 12,
       pageTexts: new Map(),
       intrinsicRotate: 0,
+      bookmarks: null,
     };
   });
 
@@ -637,6 +640,38 @@ describe('PDF Viewer OOD Regressions (G13 + G14)', () => {
       expect(mainComposer.result.current.getSelectedPagesContext?.()).toBeNull();
       mainComposer.unmount();
       independentComposer.unmount();
+    });
+
+    it('prefers the stored vfs outline over noisy PDF embedded bookmarks', async () => {
+      mockState.documentBehavior.mode = 'text';
+      // 中文教材自带书签常把页眉/书名当章节，页码还会偏移
+      mockState.documentBehavior.bookmarks = [
+        { title: 'S M T 核心工艺解析与 案例分析（第4 版）', dest: null, items: [] },
+      ];
+      mockStoredOutline.getPdfOutline.mockResolvedValueOnce([
+        { id: 'o1', title: '第 1 章 表面组装技术基础', level: 1, pageStart: 14, pageEnd: 30, children: [] },
+      ]);
+
+      const { container } = render(
+        <EnhancedPdfViewer
+          data={new Uint8Array([37, 80, 68, 70])}
+          fileName="smt.pdf"
+          resourcePath="/tb_smt"
+          outlineFileId="file_smt"
+        />,
+      );
+
+      await waitFor(() => expect(mockStoredOutline.getPdfOutline).toHaveBeenCalledWith('file_smt'));
+
+      const panelToggle = container.querySelector<HTMLButtonElement>('.ds-pdf__toolbar-left button[aria-expanded]');
+      expect(panelToggle).toBeTruthy();
+      fireEvent.click(panelToggle!);
+      const outlineTab = container.querySelector<HTMLButtonElement>('.ds-pdf__sidebar-tab');
+      expect(outlineTab).toBeTruthy();
+      fireEvent.click(outlineTab!);
+
+      expect(await screen.findByText('第 1 章 表面组装技术基础')).toBeTruthy();
+      expect(screen.queryByText('S M T 核心工艺解析与 案例分析（第4 版）')).toBeNull();
     });
 
     it('falls back to the stored text-derived outline when the PDF has no bookmarks', async () => {

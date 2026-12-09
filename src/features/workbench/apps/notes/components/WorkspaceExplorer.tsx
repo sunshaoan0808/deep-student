@@ -270,10 +270,20 @@ export const WorkspaceExplorer: React.FC<WorkspaceExplorerProps> = ({
   const treeMenuEntries = useOptionalSlot('resource.contextMenu') ?? officialNotesTreeMenuEntries;
   const treeMenuActions = useMemo<NotesTreeMenuActions>(() => ({
     open: (item) => {
-      if (item.kind !== 'folder') void onOpenResource({ type: item.kind, id: item.id }, item.name);
+      if (item.kind === 'folder') return;
+      // 文件叶子没有编辑器：开预览窗（与单击同一路径）
+      if (item.kind === 'file') {
+        onOpenTreeItem(item.id);
+        return;
+      }
+      void onOpenResource({ type: item.kind, id: item.id }, item.name);
     },
     openInSplit: (item) => {
       if (item.kind === 'folder') return;
+      if (item.kind === 'file') {
+        onOpenTreeItem(item.id);
+        return;
+      }
       const kind = item.kind;
       if (onOpenResourceInRightSplit) {
         void onOpenResourceInRightSplit({ type: kind, id: item.id }, item.name);
@@ -284,10 +294,11 @@ export const WorkspaceExplorer: React.FC<WorkspaceExplorerProps> = ({
         onOpenTabInRightSplit(`${kind}:${item.id}`);
       })();
     },
-    isFavorite: (item) => favorites.items.some((entry) => entry.id === item.id && entry.type === item.kind)
-      || item.favorite === true,
+    isFavorite: (item) => item.kind !== 'file'
+      && (favorites.items.some((entry) => entry.id === item.id && entry.type === item.kind)
+        || item.favorite === true),
     setFavorite: (item, favorite) => {
-      if (item.kind === 'folder') return;
+      if (item.kind === 'folder' || item.kind === 'file') return;
       void favorites.setFavorite(item.id, item.kind, favorite, {
         path: item.path,
         name: item.name,
@@ -312,6 +323,7 @@ export const WorkspaceExplorer: React.FC<WorkspaceExplorerProps> = ({
     onOpenResource,
     onOpenResourceInRightSplit,
     onOpenTabInRightSplit,
+    onOpenTreeItem,
     onRequestDeleteTreeItem,
     onResourceDialogChange,
   ]);
@@ -357,7 +369,7 @@ export const WorkspaceExplorer: React.FC<WorkspaceExplorerProps> = ({
       },
       beginRename: helpers.beginRename,
       createFolderId: resolveCreateFolderId(item) ?? null,
-      canDelete: item.kind === 'folder' ? isStableVfsFolderId(item.id) : true,
+      canDelete: item.kind === 'folder' ? isStableVfsFolderId(item.id) : item.kind !== 'file',
       actions: treeMenuActions,
     }, t, reportTreeMenuError);
   }, [

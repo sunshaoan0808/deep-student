@@ -156,6 +156,32 @@ describe('workspaceTreeModel', () => {
       expect(membership.has('pdf:p1')).toBe(false);
     });
 
+    it('keeps file items in folder membership so PDFs nest under their folder', () => {
+      const treeNodes: FolderTreeNode[] = [
+        {
+          folder: makeFolder({ id: 'fld_pdf', title: 'PDF 教材' }),
+          items: [
+            { itemType: 'file', itemId: 'file_smt', sortOrder: 0 },
+            { itemType: 'note', itemId: 'n1', sortOrder: 1 },
+          ],
+          children: [],
+        },
+      ];
+
+      const membership = getFolderMembership(treeNodes);
+      expect(membership.get('file:file_smt')).toBe('fld_pdf');
+      expect(membership.get('note:n1')).toBe('fld_pdf');
+    });
+
+    it('builds file leaves into their folder without dropping them', () => {
+      const folders = [makeFolder({ id: 'fld_pdf', title: 'PDF 教材' })];
+      const nodes = [makeNode({ id: 'file_smt', name: 'smt.pdf', path: '/file_smt', type: 'file' })];
+      const membership = new Map([['file:file_smt', 'fld_pdf']]);
+
+      const root = buildTree(nodes, folders, membership);
+      expect(root.folders.get('id:fld_pdf')?.resources.map((n) => n.id)).toEqual(['file_smt']);
+    });
+
     it('builds known and synthetic folders while hiding __system__', () => {
       const folders = [
         makeFolder({ id: 'fld_sys', title: '__system__' }),
