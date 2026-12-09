@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import {
-  chmodSync, existsSync, mkdirSync, readFileSync, rmSync, writeFileSync,
+  existsSync, mkdirSync, readFileSync, rmSync, writeFileSync,
 } from 'node:fs';
 import { dirname, join } from 'node:path';
 import type { TestHost } from '../../../kernel/testing.ts';
@@ -20,7 +20,7 @@ import {
   restoreActivationMarkerPath, finalizeRestoreActivation,
 } from '../src/restore-commands.ts';
 import {
-  createBackupHost, hostBackupRoot, installSyncService, waitForJob, writeBackup, sha256,
+  createBackupHost, hostBackupRoot, installSyncService, installVfsRestoreOwner, waitForJob, writeBackup, sha256,
 } from './helpers.ts';
 
 const hosts: TestHost[] = [];
@@ -339,18 +339,38 @@ describe('data_governance_restore_backup', () => {
       secrets: true,
       storageFactory: dataDir => {
         const storage = createStorageService({ baseDir: dataDir, dataLocalDir: dataDir });
+        const openFile = storage.openFile.bind(storage);
+        // 权限注入不依赖 UID：本机以 root 跑时 0555 目录仍可写（chmod 方案只在非 root CI 生效），
+        // 直接在写候选槽时抛 EACCES，保证 root / CI 行为一致。
+        storage.openFile = ((path, options) => {
+          const handle = openFile(path, options);
+          const backupTo = handle.backupTo.bind(handle);
+          handle.backupTo = async destination => {
+            if (/(^|[\\/])slotB([\\/]|$)/.test(destination)) {
+              const denied = new Error(`EACCES: permission denied, open '${destination}'`) as NodeJS.ErrnoException;
+              denied.code = 'EACCES';
+              denied.errno = -13;
+              denied.syscall = 'open';
+              denied.path = destination;
+              throw denied;
+            }
+            await backupTo(destination);
+          };
+          return handle;
+        }) as StorageServiceImpl['openFile'];
         storages.push(storage);
         return storage;
       },
     });
     hosts.push(created.host);
+    await installVfsRestoreOwner(created.host);
     const appData = created.host.app.dataDir;
     const publication = createPublication();
     (created.host.ctx.secrets as unknown as { publication: CryptoPublication }).publication = publication;
     const dataSpace = new DataSpaceManager(appData, publication);
     mkdirSync(dataSpace.slotDir('slotA'), { recursive: true });
     mkdirSync(dataSpace.slotDir('slotB'), { recursive: true });
-    // 保证活跃槽可推断为 slotA，候选 slotB 保持空目录以便只读权限不被重建覆盖。
+    // 保证活跃槽可推断为 slotA，候选 slotB 保持空目录以便写失败注入命中。
     writeFileSync(join(dataSpace.slotDir('slotA'), 'active.db'), 'old-slot');
     created.host.ctx.provide('dataSpace', dataSpace);
 
@@ -359,18 +379,15 @@ describe('data_governance_restore_backup', () => {
     const { manifest, files } = realFullManifest('write-failure', fixtureDir);
     writeBackup(hostBackupRoot(created.host), manifest, files);
 
-    const candidate = dataSpace.slotDir('slotB');
-    chmodSync(candidate, 0o555);
-    try {
-      const started = await created.host.invoke('data_governance_restore_backup', {
-        backupId: 'write-failure',
-      }) as { job_id: string };
-      const job = await waitForJob(created.host, started.job_id, signal);
-      expect(job.status).toBe('failed');
-      expect(String(job.error ?? job.message ?? '')).toMatch(/IO|Permission|denied|permission|read-only/);
-    } finally {
-      chmodSync(candidate, 0o755);
-    }
+    const started = await created.host.invoke('data_governance_restore_backup', {
+      backupId: 'write-failure',
+    }) as { job_id: string };
+    const job = await waitForJob(created.host, started.job_id, signal);
+    expect(job.status).toBe('failed');
+    const message = String(job.error ?? job.message ?? '');
+    expect(message).toMatch(/IO|Permission|denied|permission|read-only/);
+    // 回归：失败必须来自写盘权限，而不是恢复链路里缺服务（曾在 root 下被误掩盖成 vfsMaintenance 缺失）。
+    expect(message).not.toContain('vfsMaintenance');
   }, 60_000);
 
   // Rust commands_restore.rs:266-354,1198-1202：切槽维护屏障走真实 F3 维护态；
