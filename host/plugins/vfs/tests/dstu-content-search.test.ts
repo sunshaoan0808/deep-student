@@ -229,11 +229,14 @@ describe('dstu_get_content, dstu_search and dstu_search_in_folder', { timeout: 3
     seedMindmap('mm_1', '微积分导图', '{}', iso(10));
 
     const results = await invoke<DstuNode[]>('dstu_search', { query: '微积分' });
-    // tb_1 matches both the textbook branch and the document-file branch.
+    // tb_1 matches both the textbook branch and the document-file branch; the merge
+    // keeps a single node (see dedupeNodesById) instead of two cards with one id.
     expect(results.map(node => node.id)).toEqual([
-      'mm_1', 'img_1', 'file_1', 'essay_session_1', 'tb_1', 'tb_1', 'tr_1', 'exam_1',
+      'mm_1', 'img_1', 'file_1', 'essay_session_1', 'tb_1', 'tr_1', 'exam_1',
       'note_title', 'note_body',
     ]);
+    expect(results.filter(node => node.id === 'tb_1')).toHaveLength(1);
+    expect(results.filter(node => node.id === 'tb_1')[0]!.type).toBe('textbook');
     expect(results.find(node => node.id === 'note_title')!.metadata).not.toHaveProperty('snippet');
     expect(results.find(node => node.id === 'note_body')!.metadata).toMatchObject({
       snippet: '微积分基本定理',
@@ -248,6 +251,24 @@ describe('dstu_get_content, dstu_search and dstu_search_in_folder', { timeout: 3
       query: '微积分', options: { typeFilter: 'translation' },
     });
     expect(typed.map(node => node.id)).toEqual(['tr_1']);
+  });
+
+  it('returns one node when a PDF is matched by both search_textbooks and search_files', async () => {
+    seedResource('res_pdf', '', { type: 'textbook' });
+    conn.run(
+      `INSERT INTO files (id, resource_id, sha256, file_name, size, type, mime_type, tags_json,
+                          bookmarks_json, status, created_at, updated_at)
+       VALUES ('file_pdf', 'res_pdf', 'sha_pdf', 'smt.pdf', 10, 'document', 'application/pdf', '[]',
+               '[]', 'active', ?1, ?1)`,
+      [iso(3)],
+    );
+
+    const results = await invoke<DstuNode[]>('dstu_search', { query: 'smt' });
+    const hits = results.filter(node => node.id === 'file_pdf');
+    expect(hits).toHaveLength(1);
+    // textbook branch wins: it carries the resource-backed id, not the raw sha256.
+    expect(hits[0]!.resourceId).toBe('res_pdf');
+    expect(hits[0]!.type).toBe('textbook');
   });
 
   it('recalls content matches through vfs_index_segments with snippet and matchSource', async () => {

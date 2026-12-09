@@ -202,6 +202,25 @@ function filterTypes(options: DstuListOptions, nodes: DstuNode[]): DstuNode[] {
   return nodes.filter(node => typesAllow(options, node.type));
 }
 
+/**
+ * `search_all` merges tables that overlap: PDFs are returned by both
+ * `search_textbooks` and `search_files` (both read `files`), so the same file
+ * surfaced twice with two different `resourceId`s (resource id vs sha256) and
+ * the same node id — the list rendered a duplicate card with a React key clash.
+ * Keep the first node per id; textbook nodes come first and carry the
+ * resource-backed id + reading metadata.
+ */
+function dedupeNodesById(nodes: readonly DstuNode[]): DstuNode[] {
+  const seen = new Set<string>();
+  const unique: DstuNode[] = [];
+  for (const node of nodes) {
+    if (seen.has(node.id)) continue;
+    seen.add(node.id);
+    unique.push(node);
+  }
+  return unique;
+}
+
 /** `search_all` (search_helpers.rs:892-990). */
 export function searchAll(deps: DstuSearchDeps, query: string, options: DstuListOptions): DstuNode[] {
   const conn = deps.database.getConnSafe();
@@ -242,7 +261,7 @@ export function searchAll(deps: DstuSearchDeps, query: string, options: DstuList
   results.push(...filterTypes(options, searchImagesWithConn(conn, query, options.getLimit(), options.getOffset()).map(fileToDstuNode)));
   results.push(...filterTypes(options, searchMindmapsWithConn(conn, query, options.getLimit(), options.getOffset()).map(mindmapToDstuNode)));
 
-  let filtered = folderIds === undefined ? results : results.filter(node => folderIds.has(node.id));
+  let filtered = dedupeNodesById(folderIds === undefined ? results : results.filter(node => folderIds.has(node.id)));
 
   const existingIds = new Set(filtered.map(node => node.id));
   const indexLimit = Math.max(options.getLimit() - filtered.length, 20);
