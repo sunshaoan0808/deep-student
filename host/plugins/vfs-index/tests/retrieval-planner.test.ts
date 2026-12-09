@@ -1,6 +1,6 @@
 import { expect, it } from 'vitest';
 import type { ActiveGenerationModel, CapabilitySnapshot, GenerationRoute, IndexProfileCapability, PlannedRetrievalRoute, QueryModality, RetrievalHit, RetrievalPlan, RetrievalRouteKind } from '../api.ts';
-import { availableCapability, unavailableCapability, planGeneration, planRetrieval, fuseRouteResults, fuseRouteResultsPooled, applyMaxPerResource, applyMmrDiversity, identityKey, ProfileCircuitBreaker } from '../src/retrieval-planner.ts';
+import { availableCapability, unavailableCapability, planGeneration, planRetrieval, fuseRouteResults, fuseRouteResultsPooled, applyMaxPerResource, applyMmrDiversity, applyQueryAwareRouteWeights, identityKey, ProfileCircuitBreaker } from '../src/retrieval-planner.ts';
 
 function snapshot(mask: number): CapabilitySnapshot {
   const state = (bit: number) => mask & (1 << bit) ? availableCapability() : unavailableCapability();
@@ -41,8 +41,11 @@ function hit(resource: string, chunk: number, page: number | null, score: number
     rawScore: score, metadata: null };
 }
 function route(id: string): PlannedRetrievalRoute {
-  return { routeId: id, kind: 'text_embedding', profileId: id, modelConfigId: `model-${id}`,
-    expectedModelFingerprint: `fingerprint-${id}`, dimension: 1024, modality: 'text', weight: 1, fetchLimit: 30 };
+  const kind = id === 'fts' ? 'full_text' : 'text_embedding';
+  return { routeId: id, kind, profileId: kind === 'full_text' ? null : id,
+    modelConfigId: kind === 'full_text' ? null : `model-${id}`,
+    expectedModelFingerprint: kind === 'full_text' ? undefined : `fingerprint-${id}`,
+    dimension: kind === 'full_text' ? null : 1024, modality: 'text', weight: 1, fetchLimit: 30 };
 }
 const result = (id: string, hits: RetrievalHit[], elapsedMs = 1) => ({ route: route(id), hits, elapsedMs });
 
@@ -101,6 +104,17 @@ it('unhealthy_or_incompatible_capability_keeps_fts_alive', () => {
   expect(plan.routes).toHaveLength(1);
   expect(plan.routes[0]!.kind).toBe('full_text');
 });
+it('short_cjk_queries_boost_full_text_without_changing_long_query_weights', () => {
+  const short = [route('fts'), route('te')];
+  applyQueryAwareRouteWeights(short, '回流焊');
+  expect(short[0]!.weight).toBeGreaterThan(short[1]!.weight);
+
+  const long = [route('fts'), route('te')];
+  applyQueryAwareRouteWeights(long, '解释回流焊与波峰焊的工艺差异');
+  expect(long[0]!.weight).toBe(1);
+  expect(long[1]!.weight).toBe(1);
+});
+
 it('rrf_does_not_merge_distinct_chunks_or_pages_of_same_resource', () => {
   expect(fuseRouteResults([result('te', [hit('resource', 0, 0, .9), hit('resource', 1, 0, .8), hit('resource', 0, 1, .7)])], 10).hits).toHaveLength(3);
 });

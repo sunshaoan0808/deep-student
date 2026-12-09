@@ -104,6 +104,39 @@ export function normalizeRouteFamilyWeights(routes: PlannedRetrievalRoute[]): vo
     for (const r of routes) if (r.kind === kind) r.weight /= total;
   }
 }
+
+/**
+ * Short CJK terms are high-precision lexical probes. Give the full-text route
+ * a bounded advantage before RRF so a small embedding model cannot demote an
+ * exact technical term behind a merely related passage. Longer natural-language
+ * queries keep the normal balanced route-family weights.
+ */
+export function applyQueryAwareRouteWeights(
+  routes: PlannedRetrievalRoute[],
+  query: string,
+): void {
+  const compact = query.replace(/[ \t\r\n]+/g, '');
+  const isCjkCharacter = (character: string): boolean => {
+    const code = character.codePointAt(0);
+    return code !== undefined && ((code >= 0x3400 && code <= 0x4dbf)
+      || (code >= 0x4e00 && code <= 0x9fff) || (code >= 0xf900 && code <= 0xfaff));
+  };
+  const cjkChars = Array.from(compact).filter(isCjkCharacter).length;
+  const nonCjkChars = Array.from(compact).length - cjkChars;
+  const shortCjk = cjkChars >= 2 && cjkChars <= 6 && nonCjkChars === 0;
+  if (!shortCjk) return;
+  const fullTextRoutes = routes.filter((route) => route.kind === 'full_text');
+  if (fullTextRoutes.length === 0) return;
+  const otherRoutes = routes.filter((route) => route.kind !== 'full_text');
+  if (otherRoutes.length === 0) return;
+  const lexicalTotal = fullTextRoutes.reduce((sum, route) => sum + (route.weight > 0 ? route.weight : 0), 0);
+  const semanticTotal = otherRoutes.reduce((sum, route) => sum + (route.weight > 0 ? route.weight : 0), 0);
+  if (lexicalTotal <= 0 || semanticTotal <= 0) return;
+  // Keep the route-family budget deterministic: 2/3 lexical, 1/3 semantic.
+  for (const route of fullTextRoutes) route.weight = (route.weight / lexicalTotal) * 2;
+  for (const route of otherRoutes) route.weight = (route.weight / semanticTotal) * 1;
+}
+
 function profileRoute(p: IndexProfileCapability, kind: RetrievalRouteKind, fetchLimit: number): PlannedRetrievalRoute {
   return { routeId: `${kind.replaceAll('_', '')}:${p.profileId}`.replace(/[A-Z]/g, c => c.toLowerCase()), kind,
     profileId: p.profileId, modelConfigId: p.modelConfigId,

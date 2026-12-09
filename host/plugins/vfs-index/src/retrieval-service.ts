@@ -27,8 +27,8 @@ import {
   type RetrievalApiConfig,
 } from './unified-retriever.ts';
 import {
-  ProfileCircuitBreaker, availableCapability, capabilityAvailable, fuseRouteResults,
-  normalizeRouteFamilyWeights, planDerivedTextRoutes, planRetrieval,
+  ProfileCircuitBreaker, availableCapability, capabilityAvailable, applyQueryAwareRouteWeights,
+  fuseRouteResults, normalizeRouteFamilyWeights, planDerivedTextRoutes, planRetrieval,
 } from './retrieval-planner.ts';
 import { MultimodalInput, type MultimodalInput as MultimodalInputValue } from './multimodal.ts';
 import type { LaneLogger } from './logger.ts';
@@ -423,6 +423,9 @@ export class VfsUnifiedRetriever {
     }
 
     normalizeRouteFamilyWeights(plan.routes);
+    if (request.queryModality !== 'image') {
+      applyQueryAwareRouteWeights(plan.routes, rustTrim(request.queryText ?? ''));
+    }
     routeResults = applyPlanRouteWeights(routeResults, plan.routes);
     const result = fuseRouteResults(routeResults, plan.topK);
     if (multimodalOnly) result.hits = result.hits.filter(isMultimodalScopeHit);
