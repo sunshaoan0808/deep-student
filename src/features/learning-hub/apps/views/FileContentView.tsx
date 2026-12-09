@@ -985,6 +985,7 @@ const FileContentViewInner: React.FC<ContentViewProps> = ({
             onBookmarksChange={handleBookmarksChange}
             onQuoteToChat={handleQuoteToChat}
             selectionSourceId={node.sourceId || node.id}
+            outlineFileId={node.id}
             toolbarVariant={pdfToolbarVariant}
             isActive={isActive}
           />

@@ -1012,6 +1012,7 @@ commands.allow = [
   "vfs_get_note",
   "vfs_get_note_content",
   "vfs_get_or_create_attachment_root_folder",
+  "vfs_get_pdf_outline",
   "vfs_get_pdf_page_image",
   "vfs_get_pdf_processing_status",
   "vfs_get_pending_resources",

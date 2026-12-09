@@ -19,7 +19,8 @@ import { parseMediaType } from './pdf-service.ts';
 import { hasValidText, OCR_FAILED_MARKER, parseOcrPagesJson } from './indexing-content.ts';
 import { updateResourceOcrTextIfEmpty } from '../repository/index-content.ts';
 import {
-  getPdfRuntimeFileRow, listPdfIdsMissingPreview, updateCompressedBlobHashRow, updateExtractedTextRow,
+  getPdfRuntimeFileRow, listPdfIdsMissingPreview, listPdfIdsMissingOutline, getPdfOutlineSourceRow,
+  updateCompressedBlobHashRow, updateExtractedTextRow, updateOutlineJsonRow,
   updateOcrPagesJsonRow, updatePreviewJsonOnlyRow, updatePreviewJsonRow, updateResourceOcrTextForFileRow,
 } from '../repository/pdf.ts';
 import { getBool } from '../repository/index-state.ts';
@@ -32,12 +33,19 @@ import {
   type PdfNativeRuntimeDeps, type PdfOcrProvider, type PdfRuntimeFile,
 } from './pdf-runtime-deps.ts';
 import { runMediaStage } from './media-stage.ts';
-import { openPdfWithEmptyPassword, readPdfText } from './pdf-text.ts';
+import { openPdfWithEmptyPassword, readPdfHeadingHints, readPdfText } from './pdf-text.ts';
+import {
+  buildPdfOutlinePayload, isPdfOutlinePayloadCurrent, pdfOutlineNodeCount,
+  PDF_OUTLINE_PAYLOAD_VERSION,
+} from './pdf-outline.ts';
 export { parsePreviewJson, type PreviewJson, type PreviewPage } from './pdf-preview.ts';
 export {
   defaultPdfOcrConfig, type PdfIndexRunner, type PdfNativeRuntimeDeps, type PdfOcrConfig,
   type PdfOcrProvider, type PdfRuntimeFile,
 } from './pdf-runtime-deps.ts';
+
+/** A text-only outline with at least this many nodes is good enough to keep. */
+const RICH_OUTLINE_MIN_NODES = 8;
 
 /** `pdf_preview.rs` defaults used by attachment uploads. */
 const PREVIEW_RENDER_DPI = 150;
@@ -241,10 +249,23 @@ export class NativePdfStageRuntime implements PdfStageRuntime {
       const result = await readPdfText(bytes, this.deps.pdfium(), this.deps.logger, signal);
       if (signal.aborted || result.pageCount === 0) return;
       const extractedText = hasValidText(file.extractedText, 1) ? file.extractedText! : result.text ?? '';
-      if (file.extractedText === extractedText && file.pageCount === result.pageCount) return;
-      updateExtractedTextRow(this.deps.db, file.id, extractedText, result.pageCount);
+      const textUnchanged = file.extractedText === extractedText && file.pageCount === result.pageCount;
+      // An unchanged text still needs a rebuild when its payload came from an
+      // older builder version (for example before the typography lane).
+      if (textUnchanged && file.outlineJson !== null && isPdfOutlinePayloadCurrent(file.outlineJson)) return;
+      // Structural outline is derived from the same text; a build failure must
+      // never block the text write, so it degrades to "no outline" (undefined
+      // keeps any older payload, which hash validation then treats as stale).
+      let outlineJson: string | null | undefined;
+      try {
+        outlineJson = (await this.buildOutlinePayload(extractedText, bytes, signal)) ?? undefined;
+      } catch (error) {
+        this.deps.logger?.warn(`PDF outline build failed for ${file.id}: ${messageOf(error)}`);
+      }
+      updateExtractedTextRow(this.deps.db, file.id, extractedText, result.pageCount, outlineJson);
       file.extractedText = extractedText;
       file.pageCount = result.pageCount;
+      if (outlineJson !== undefined) file.outlineJson = outlineJson;
     } catch (error) {
       if (!signal.aborted) this.deps.logger?.warn(`Failed to recover PDF text for ${file.id}: ${messageOf(error)}`);
     }
@@ -622,6 +643,62 @@ export class NativePdfStageRuntime implements PdfStageRuntime {
     });
     scope?.track(task);
     return fileIds.length;
+  }
+
+  /**
+   * Rebuilds `outline_json` from already-extracted text, no PDF access.
+   * Covers rows written before the column existed and rows whose extraction
+   * produced text but no outline; pure text work, so it runs inline.
+   */
+  async backfillMissingOutlines(limit: number): Promise<number> {
+    const count = Math.max(0, Math.min(limit, BACKFILL_LIMIT));
+    if (count === 0) return 0;
+    const fileIds = listPdfIdsMissingOutline(this.deps.db, count, PDF_OUTLINE_PAYLOAD_VERSION);
+    let written = 0;
+    for (const fileId of fileIds) {
+      const source = getPdfOutlineSourceRow(this.deps.db, fileId);
+      if (source === null || source.extractedText === null) continue;
+      try {
+        // Typography needs the bytes; a missing blob degrades to text-only.
+        const bytes = await readBlob(this.deps, source.blobHash).catch(() => null);
+        const outlineJson = await this.buildOutlinePayload(source.extractedText, bytes);
+        if (outlineJson === null) continue;
+        updateOutlineJsonRow(this.deps.db, fileId, outlineJson);
+        written += 1;
+      } catch (error) {
+        this.deps.logger?.warn(`[PdfProcessingService] Outline backfill failed for file ${fileId}: ${messageOf(error)}`);
+      }
+    }
+    if (written > 0) {
+      this.deps.logger?.info(`[PdfProcessingService] Backfill: wrote ${written} PDF outlines from existing text`);
+    }
+    return written;
+  }
+
+  /**
+   * Build the outline payload, escalating to the typography lane when the text
+   * alone yields a thin outline.  Reading typography costs a full character
+   * walk per page, so it only runs when the text-only result is poor and the
+   * PDF bytes are at hand.
+   */
+  private async buildOutlinePayload(
+    extractedText: string,
+    bytes: Uint8Array | null,
+    signal?: AbortSignal,
+  ): Promise<string | null> {
+    const textOnly = buildPdfOutlinePayload(extractedText);
+    if (bytes === null || signal?.aborted === true) return textOnly;
+    if (textOnly !== null && pdfOutlineNodeCount(textOnly) >= RICH_OUTLINE_MIN_NODES) return textOnly;
+    try {
+      const hints = await readPdfHeadingHints(bytes, this.deps.pdfium(), this.deps.logger, signal);
+      if (hints === null) return textOnly;
+      const typed = buildPdfOutlinePayload(extractedText, hints);
+      if (typed === null) return textOnly;
+      return pdfOutlineNodeCount(typed) >= pdfOutlineNodeCount(textOnly) ? typed : textOnly;
+    } catch (error) {
+      this.deps.logger?.warn(`[PdfProcessingService] Typography outline failed: ${messageOf(error)}`);
+      return textOnly;
+    }
   }
 
   private async runBackfill(fileIds: readonly string[], signal: AbortSignal): Promise<void> {

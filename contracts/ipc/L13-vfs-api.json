@@ -6663,6 +6663,39 @@
       "frontend": "none"
     },
     {
+      "name": "vfs_get_pdf_outline",
+      "lane": "L13-vfs-api",
+      "async": true,
+      "args": [
+        {
+          "key": "fileId",
+          "rustName": "file_id",
+          "schema": {
+            "type": "string"
+          },
+          "optional": false
+        }
+      ],
+      "result": {
+        "anyOf": [
+          {
+            "type": "array",
+            "items": {
+              "$ref": "#/$defs/PdfOutlineNode"
+            }
+          },
+          {
+            "type": "null"
+          }
+        ],
+        "x-option": "null"
+      },
+      "error": {
+        "type": "string"
+      },
+      "frontend": "app"
+    },
+    {
       "name": "vfs_get_pdf_page_image",
       "lane": "L13-vfs-api",
       "rust": {
@@ -18650,6 +18683,40 @@
       ],
       "additionalProperties": false,
       "x-rust": "dstu_vfs::vfs::index_service::IndexStatusSummary"
+    },
+    "PdfOutlineNode": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "title": {
+          "type": "string"
+        },
+        "level": {
+          "type": "number"
+        },
+        "pageStart": {
+          "type": "number"
+        },
+        "pageEnd": {
+          "type": "number"
+        },
+        "children": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/PdfOutlineNode"
+          }
+        }
+      },
+      "required": [
+        "id",
+        "title",
+        "level",
+        "pageStart",
+        "pageEnd",
+        "children"
+      ]
     }
   }
 }

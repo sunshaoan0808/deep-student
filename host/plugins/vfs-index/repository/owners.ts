@@ -22,7 +22,8 @@ export type IndexUnitProfileWrites = Pick<VfsReposService['embeddingUnits'], 'se
  */
 export interface PdfFileOwnerWrites {
   updatePdfExtractedText(conn: SqlExecutor, fileId: string, extractedText: string,
-    pageCount: number | null): void;
+    pageCount: number | null, outlineJson?: string | null): void;
+  updatePdfOutlineJson(conn: SqlExecutor, fileId: string, outlineJson: string | null): void;
   updatePdfPreview(conn: SqlExecutor, fileId: string, previewJson: string,
     pageCount: number): void;
   updatePdfPreviewOnly(conn: SqlExecutor, fileId: string, previewJson: string): void;

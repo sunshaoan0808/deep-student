@@ -807,6 +807,13 @@ export const V20261202_STUDY_SPACE_MEMORY_FOLDER: MigrationDefSpec = {
   expectedIndexes: ['idx_vfs_study_space_profiles_memory_folder_unique'],
 };
 
+export const V20261209_PDF_OUTLINE_JSON: MigrationDefSpec = {
+  refineryVersion: 20261209,
+  name: 'pdf_outline_json',
+  file: 'vfs/V20261209__pdf_outline_json.sql',
+  expectedColumns: [['files', 'outline_json']],
+};
+
 export const VFS_MIGRATIONS: readonly MigrationDefSpec[] = [
   V20260130_INIT,
   V20260131_CHANGE_LOG,
@@ -885,6 +892,7 @@ export const VFS_MIGRATIONS: readonly MigrationDefSpec[] = [
   V20261125_MASTERY_STATES_LIFECYCLE,
   V20261129_SYNC_CONFLICTS,
   V20261202_STUDY_SPACE_MEMORY_FOLDER,
+  V20261209_PDF_OUTLINE_JSON,
 ];
 
 export const VFS_SCHEMA_VERSION: number = VFS_MIGRATIONS[VFS_MIGRATIONS.length - 1]!.refineryVersion;

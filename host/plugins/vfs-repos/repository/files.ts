@@ -710,12 +710,30 @@ export class FileRepo implements FileRepository {
   }
 
   updatePdfExtractedText(conn: SqlExecutor, fileId: string, extractedText: string,
-    pageCount: number | null): void {
+    pageCount: number | null, outlineJson?: string | null): void {
+    databaseResult(() => {
+      // Outline and text are written by one statement when an outline is
+      // supplied, so a reader can never observe text without its structure.
+      if (outlineJson === undefined) {
+        conn.run(
+          `UPDATE files SET extracted_text = ?1, page_count = ?2, updated_at = datetime('now')
+           WHERE id = ?3`,
+          [extractedText, pageCount, fileId]);
+        return;
+      }
+      conn.run(
+        `UPDATE files SET extracted_text = ?1, page_count = ?2, outline_json = ?4,
+                updated_at = datetime('now')
+         WHERE id = ?3`,
+        [extractedText, pageCount, fileId, outlineJson]);
+    });
+  }
+
+  updatePdfOutlineJson(conn: SqlExecutor, fileId: string, outlineJson: string | null): void {
     databaseResult(() => {
       conn.run(
-        `UPDATE files SET extracted_text = ?1, page_count = ?2, updated_at = datetime('now')
-         WHERE id = ?3`,
-        [extractedText, pageCount, fileId]);
+        `UPDATE files SET outline_json = ?1, updated_at = datetime('now') WHERE id = ?2`,
+        [outlineJson, fileId]);
     });
   }
 

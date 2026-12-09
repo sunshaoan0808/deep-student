@@ -1,8 +1,21 @@
 /** pdfium-render 0.9.4, pdfium_7350; page indices are zero based. */
+export interface PdfTextLine {
+  /** Line text with runs joined; already trimmed. */
+  text: string;
+  /** Largest font size (PDF points) seen on the line. */
+  size: number;
+  /** Largest font weight (0-900) seen on the line; 0 when the font is unknown. */
+  weight: number;
+  /** Left edge in page space, useful for margin/indent signals. */
+  x: number;
+}
+
 export interface PdfiumPage {
   width: number;
   height: number;
   text(): Promise<string>;
+  /** Optional: line-level typography. Absent on older test doubles. */
+  lines?(): Promise<PdfTextLine[]>;
   render(options: { width: number; height: number; annotations: boolean }): Promise<{
     width: number; height: number; rgba: Uint8Array;
   }>;

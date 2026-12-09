@@ -111,10 +111,13 @@ describe('database locations', () => {
   });
 
   it('dataLocalDir follows dirs::data_local_dir per platform', () => {
-    const home = os.homedir();
-    expect(dataLocalDir('darwin', {})).toBe(path.join(home, 'Library', 'Application Support'));
-    expect(dataLocalDir('linux', { XDG_DATA_HOME: '/xdg' })).toBe('/xdg');
-    expect(dataLocalDir('linux', { XDG_DATA_HOME: 'relative' })).toBe(path.join(home, '.local', 'share'));
+    // Explicit $HOME keeps this assertion independent of the shell environment:
+    // dirs-sys falls back to the passwd entry when $HOME is unset, so reading
+    // os.homedir() here would disagree with the implementation on dev shells.
+    const home = '/home/u';
+    expect(dataLocalDir('darwin', { HOME: home })).toBe(path.join(home, 'Library', 'Application Support'));
+    expect(dataLocalDir('linux', { XDG_DATA_HOME: '/xdg', HOME: home })).toBe('/xdg');
+    expect(dataLocalDir('linux', { XDG_DATA_HOME: 'relative', HOME: home })).toBe(path.join(home, '.local', 'share'));
     expect(dataLocalDir('win32', { LOCALAPPDATA: 'C:\\Users\\u\\AppData\\Local' })).toBe('C:\\Users\\u\\AppData\\Local');
   });
 

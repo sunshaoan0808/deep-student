@@ -10,6 +10,7 @@ import { image as nativeImage } from '../../../platform/native/image/index.ts';
 import { adjustImageQualityBytes, adjustImageQualityBase64 } from '../../../platform/storage/file-manager.ts';
 import type { VfsReposService } from '../../vfs-repos/api.ts';
 import { NativePdfStageRuntime, parsePreviewJson, type PdfNativeRuntimeDeps } from '../src/pdf-runtime.ts';
+import { parsePdfOutlinePayload } from '../src/pdf-outline.ts';
 import { ProcessingSlots } from '../src/pdf-processing.ts';
 import type { ProcessingProgress, ProcessingStage } from '../api.ts';
 import type { MediaTranscriberService } from '../api.ts';
@@ -278,6 +279,68 @@ describe('Rust pdf_processing_service.rs native stages', () => {
         stage: 'vector_indexing', totalPages: 2, percent, readyModes: ['image', 'ocr'], mediaType: 'pdf',
       })),
     );
+  });
+
+  it('persists a structural outline built from the extracted page text', async () => {
+    const { db } = freshDb();
+    const perPage = ['1 Introduction\nbody text', '2 Methods\n1.1 Setup'];
+    const fileText = perPage.join('\f');
+    insertFile(db, storeBlob(new Uint8Array(Buffer.from('%PDF-1.4'))));
+    const base = pdfium(new Uint8Array(), '');
+    const fake = {
+      ...base,
+      async open(bytes: Uint8Array, password?: string) {
+        const document = await base.open(bytes, password);
+        return {
+          ...document,
+          async page(index: number) {
+            const page = await document.page(index);
+            return { ...page, async text() { return perPage[index] ?? ''; } };
+          },
+        };
+      },
+    };
+    const context = deps(db, { pdfium: fake });
+    const runtime = new NativePdfStageRuntime(context.deps);
+
+    await runtime.run('file_pdf', 'text_extraction', new AbortController().signal, {
+      progress() {}, status() {},
+    });
+
+    const row = db.get<Record<string, unknown>>(
+      "SELECT extracted_text, page_count, outline_json FROM files WHERE id = 'file_pdf'",
+    )!;
+    expect(row['extracted_text']).toBe(fileText);
+    expect(row['page_count']).toBe(2);
+    const stored = row['outline_json'] as string;
+    expect(typeof stored).toBe('string');
+    const nodes = parsePdfOutlinePayload(stored, String(row['extracted_text']))!;
+    expect(nodes.map(node => [node.title, node.level, node.pageStart])).toEqual([
+      ['1 Introduction', 1, 0],
+      ['2 Methods', 1, 1],
+    ]);
+    expect(nodes[1]!.children.map(node => [node.title, node.level, node.pageStart])).toEqual([
+      ['1.1 Setup', 2, 1],
+    ]);
+  });
+
+  it('backfills outlines for existing text without opening the PDF', async () => {
+    const { db } = freshDb();
+    const fileText = '1 Introduction\nbody text\f2 Methods';
+    insertFile(db, storeBlob(new Uint8Array(Buffer.from('%PDF-1.4'))));
+    db.run("UPDATE files SET extracted_text = ?1, page_count = 2, outline_json = NULL WHERE id = 'file_pdf'", [fileText]);
+    // No pdfium in deps: the backfill must not need a PDF reader.
+    const runtime = new NativePdfStageRuntime(deps(db).deps);
+
+    expect(await runtime.backfillMissingOutlines(10)).toBe(1);
+
+    const stored = db.pluck<string>("SELECT outline_json FROM files WHERE id = 'file_pdf'")!;
+    expect(parsePdfOutlinePayload(stored, fileText)!.map(node => [node.title, node.pageStart])).toEqual([
+      ['1 Introduction', 0],
+      ['2 Methods', 1],
+    ]);
+    // Second pass is a no-op: the column is no longer null.
+    expect(await runtime.backfillMissingOutlines(10)).toBe(0);
   });
 
   it('backfills missing previews for historical PDFs with page_count', async () => {

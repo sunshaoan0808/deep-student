@@ -79,7 +79,9 @@ export interface FileRepository {
   /** `pdf_processing_service.rs` text extraction: `extracted_text/page_count/updated_at`. */
   backfillExtractedText(conn: SqlExecutor, fileId: string, extractedText: string): void;
   updatePdfExtractedText(conn: SqlExecutor, fileId: string, extractedText: string,
-    pageCount: number | null): void;
+    pageCount: number | null, outlineJson?: string | null): void;
+  /** `pdf_outline.rs`：结构树与提取文本同一条 UPDATE 写入，保证二者一致。 */
+  updatePdfOutlineJson(conn: SqlExecutor, fileId: string, outlineJson: string | null): void;
   /** `pdf_processing_service.rs` page rendering: `preview_json/page_count/updated_at`. */
   updatePdfPreview(conn: SqlExecutor, fileId: string, previewJson: string,
     pageCount: number): void;

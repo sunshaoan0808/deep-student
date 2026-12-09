@@ -202,6 +202,44 @@ export async function startPdfProcessing(fileId: string): Promise<void> {
   return invoke<void>('vfs_start_pdf_processing', { fileId });
 }
 
+/**
+ * 文本派生的 PDF 结构化目录节点（抽取文本时由后端生成并随文本落库）。
+ *
+ * `pageStart` / `pageEnd` 为 1-based 页码，层级由 `level` 表达，同时保留
+ * `children` 树，前端直接递归渲染即可。
+ */
+export interface StoredPdfOutlineNode {
+  id: string;
+  title: string;
+  level: number;
+  pageStart: number;
+  pageEnd: number;
+  children: StoredPdfOutlineNode[];
+}
+
+/**
+ * 获取 PDF 的文本派生目录（PDF 自带书签为空时作为兜底）。
+ *
+ * 返回 `null` 的情况：文件没有抽取文本、文本里没有可识别标题、或存储的
+ * payload 与当前文本不匹配（陈旧）。调用方应把它当作「无目录」处理。
+ *
+ * @param fileId - 文件 ID
+ *
+ * @example
+ * ```typescript
+ * const outline = await getPdfOutline('file_123');
+ * if (outline) console.log(`${outline.length} 个一级标题`);
+ * ```
+ */
+export async function getPdfOutline(fileId: string): Promise<StoredPdfOutlineNode[] | null> {
+  try {
+    return await invoke<StoredPdfOutlineNode[] | null>('vfs_get_pdf_outline', { fileId });
+  } catch {
+    // 目录只是增强信息：命令未注册（旧宿主）/ 文件缺失都不应打断阅读
+    return null;
+  }
+}
+
 // ========== 便捷对象导出 ==========
 
 /**
@@ -227,4 +265,6 @@ export const vfsPdfProcessingApi = {
   retry: retryPdfProcessing,
   /** 手动启动处理 */
   start: startPdfProcessing,
+  /** 文本派生的结构化目录（书签为空时兜底） */
+  getOutline: getPdfOutline,
 };

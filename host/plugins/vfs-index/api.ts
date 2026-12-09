@@ -1,6 +1,12 @@
 import type { CapabilitySnapshot, CapabilityState, ProcessingProgress as WireProcessingProgress, ProcessingIssue } from '../../../contracts/ipc/generated/_shared.ts';
 export type { CapabilitySnapshot, CapabilityState, ProcessingIssue };
 export { readPdfText } from './src/pdf-text.ts';
+import type { PdfOutlineNode } from './src/pdf-outline.ts';
+export {
+  buildPdfOutline, buildPdfOutlinePayload, hashOutlineSource, parsePdfOutlinePayload,
+  splitExtractedTextPages, PDF_OUTLINE_PAYLOAD_VERSION,
+  type PdfOutlineNode, type PdfOutlinePage, type PdfOutlinePayload,
+} from './src/pdf-outline.ts';
 /** Host counters remain exact; the kernel converts bigint only at the IPC boundary.
  *  percent stays the internal f32 number; only the outbound snapshot may be null. */
 export type ProcessingProgress = Omit<WireProcessingProgress, 'currentPage' | 'totalPages' | 'percent'> & {
@@ -248,6 +254,11 @@ export interface PdfProcessingService {
   runningCount(): number;
   recoverStuckTasks(): string[];
   backfillMissingPreviews(): number;
+  /**
+   * Rebuilds `outline_json` for rows with a missing or outdated payload.
+   * Reads the blob when the typography lane is needed, so it is async.
+   */
+  backfillMissingOutlines?(limit?: number): Promise<number>;
 }
 export interface VfsIndexingApi {
   getIndexingConfig(): IndexingConfig;
@@ -369,6 +380,13 @@ export interface VfsIndexService {
    * `vfsIndex` always provides it.
    */
   getStatusSummary?(): VfsIndexStatusSummary;
+  /**
+   * PageIndex-style structural outline for a PDF, built from the extracted
+   * text at extraction time. Returns `null` when the file has no stored
+   * outline or the payload no longer matches the current text (stale).
+   * Optional so consumer test doubles from other lanes stay valid.
+   */
+  getPdfOutline?(fileId: string): PdfOutlineNode[] | null;
   /** Legacy `kb_chunks_v2_d*` store (Rust `LanceVectorStore` KB slice). */
   legacyKb?: LegacyKbStoreApi;
 }

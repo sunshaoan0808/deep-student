@@ -1446,6 +1446,15 @@ export type dstu_vfs__vfs__index_service__IndexStatusSummary = {
   mmStats: StateStats;
   dimensions: DimensionStat[];
 };
+/** PdfOutlineNode */
+export type PdfOutlineNode = {
+  id: string;
+  title: string;
+  level: number;
+  pageStart: number;
+  pageEnd: number;
+  children: PdfOutlineNode[];
+};
 
 export interface Commands {
   /** crates/dstu-vfs/src/dstu/handlers.rs:6297 `dstu_batch_move` */
@@ -2749,6 +2758,13 @@ export interface Commands {
     result: string;
     error: string;
   };
+  vfs_get_pdf_outline: {
+    args: {
+      fileId: string;
+    };
+    result: PdfOutlineNode[] | null;
+    error: string;
+  };
   /** crates/dstu-vfs/src/vfs/handlers.rs:3105 `vfs_get_pdf_page_image` */
   vfs_get_pdf_page_image: {
     args: {
@@ -3682,6 +3698,8 @@ export type VfsGetNoteContentCommandArgs = Commands['vfs_get_note_content']['arg
 export type VfsGetNoteContentCommandResult = Commands['vfs_get_note_content']['result'];
 export type VfsGetOrCreateAttachmentRootFolderCommandArgs = Commands['vfs_get_or_create_attachment_root_folder']['args'];
 export type VfsGetOrCreateAttachmentRootFolderCommandResult = Commands['vfs_get_or_create_attachment_root_folder']['result'];
+export type VfsGetPdfOutlineCommandArgs = Commands['vfs_get_pdf_outline']['args'];
+export type VfsGetPdfOutlineCommandResult = Commands['vfs_get_pdf_outline']['result'];
 export type VfsGetPdfPageImageCommandArgs = Commands['vfs_get_pdf_page_image']['args'];
 export type VfsGetPdfPageImageCommandResult = Commands['vfs_get_pdf_page_image']['result'];
 export type VfsGetPdfProcessingStatusCommandArgs = Commands['vfs_get_pdf_processing_status']['args'];

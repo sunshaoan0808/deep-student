@@ -1208,6 +1208,14 @@
       "path": "vfs/V20261202__study_space_memory_folder.sql",
       "sha256": "2ddc9c177b45952ab17b1a2be9b5bebf440289eb0509e4e4898fc0e2fc046f36",
       "dangers": []
+    },
+    {
+      "database": "vfs",
+      "version": 20261209,
+      "name": "pdf_outline_json",
+      "path": "vfs/V20261209__pdf_outline_json.sql",
+      "sha256": "c2d68dcd25dbc6494870c19926a1bbd3359a3eaaf4f09cb4b45ba4e183b40d58",
+      "dangers": []
     }
   ]
 }

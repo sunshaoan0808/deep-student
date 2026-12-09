@@ -78,10 +78,11 @@ describe('migration/vfs.rs', () => {
     expect(m.expectedTables.length).toBe(25);
     expect(m.expectedQueries.length).toBe(2);
   });
-  it('registers mastery_states lifecycle columns and study_space_memory_folder as the VFS schema head', () => {
-    expect(vfs.VFS_SCHEMA_VERSION).toBe(20261202);
+  it('registers mastery_states lifecycle columns and pdf_outline_json as the VFS schema head', () => {
+    expect(vfs.VFS_SCHEMA_VERSION).toBe(20261209);
     expect(vfs.V20260912_QBANK_GENERATION_TASKS.expectedTables).toEqual(['qbank_generation_tasks']);
-    expect(vfs.VFS_MIGRATIONS[vfs.VFS_MIGRATIONS.length - 1]!.name).toBe('study_space_memory_folder');
+    expect(vfs.VFS_MIGRATIONS[vfs.VFS_MIGRATIONS.length - 1]!.name).toBe('pdf_outline_json');
+    expect(vfs.V20261209_PDF_OUTLINE_JSON.expectedColumns).toEqual([['files', 'outline_json']]);
     expect(vfs.V20261129_SYNC_CONFLICTS.expectedTables).toEqual(['__sync_conflicts']);
     expect(vfs.V20261202_STUDY_SPACE_MEMORY_FOLDER.expectedColumns).toEqual([
       ['vfs_study_space_profiles', 'memory_folder_id'],

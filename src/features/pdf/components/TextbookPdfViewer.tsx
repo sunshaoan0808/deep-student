@@ -55,6 +55,8 @@ interface TextbookPdfViewerProps {
   onQuoteToChat?: (payload: PdfSelectionPayload) => void;
   /** P0 选区即上下文：源资源 id，透传给 EnhancedPdfViewer → PdfSelectionActions */
   selectionSourceId?: string;
+  /** 文件 ID（vfs files.id）：PDF 自带书签为空时用后端文本派生目录兜底 */
+  outlineFileId?: string;
   toolbarVariant?: 'reader' | 'preview';
   /** 窗口/标签页活跃态：非活跃后台窗口暂停 PDF.js 画布渲染，未曾激活的后台窗口延后挂载 viewer */
   isActive?: boolean;
@@ -82,6 +84,7 @@ export const TextbookPdfViewer: React.FC<TextbookPdfViewerProps> = ({
   onBookmarksChange,
   onQuoteToChat,
   selectionSourceId,
+  outlineFileId,
   toolbarVariant,
   isActive = true,
 }) => {
@@ -303,6 +306,7 @@ export const TextbookPdfViewer: React.FC<TextbookPdfViewerProps> = ({
               onBookmarksChange={onBookmarksChange}
               onQuoteToChat={onQuoteToChat}
               selectionSourceId={selectionSourceId}
+              outlineFileId={outlineFileId}
               toolbarVariant={toolbarVariant}
             />
           </PdfWindowActiveContext.Provider>

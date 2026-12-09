@@ -256,4 +256,25 @@ describe('vfs/handlers.rs PDF processing commands', { timeout: 120_000 }, () => 
       query.mockRestore();
     }
   });
+
+  it('vfs_get_pdf_outline forwards to vfs-index and degrades to null', async () => {
+    const index = vfs.host.ctx.vfsIndex;
+    const original = index.getPdfOutline;
+    const tree = [{ id: 'n1', title: 'Introduction', level: 1, pageStart: 2, pageEnd: 2, children: [] }];
+    try {
+      index.getPdfOutline = vi.fn(() => tree);
+      expect(await invoke('vfs_get_pdf_outline', { fileId: 'file_abc' })).toEqual(tree);
+      expect(index.getPdfOutline).toHaveBeenCalledWith('file_abc');
+
+      // 旧宿主未提供派生目录时不报错，前端按「无目录」处理
+      index.getPdfOutline = undefined;
+      expect(await invoke('vfs_get_pdf_outline', { fileId: 'file_abc' })).toBeNull();
+
+      await expect(invoke('vfs_get_pdf_outline', { fileId: '' })).rejects.toThrow('fileId');
+      await expect(invoke('vfs_get_pdf_outline', { fileId: 'bad\u200b' })).rejects.toBe(
+        "Invalid argument 'file_id': ID contains invalid Unicode characters");
+    } finally {
+      index.getPdfOutline = original;
+    }
+  });
 });

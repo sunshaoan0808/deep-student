@@ -21,6 +21,8 @@ import { VfsIndexWorker, type IndexWorkerSleep } from './src/index-worker.ts';
 import { getIndexingConfig } from './src/indexing-content.ts';
 import type { BackgroundTasks } from '../../platform/diagnostics/api.ts';
 import { bindVfsTableOwners, unbindVfsTableOwners } from './repository/owners.ts';
+import { getPdfOutlineJsonRow } from './repository/pdf.ts';
+import { parsePdfOutlinePayload } from './src/pdf-outline.ts';
 import { reviveConfigBlocked } from './repository/index-state.ts';
 import type { VfsReposService } from '../vfs-repos/api.ts';
 import type { CancellableRetrievalService, VfsIndexService } from './api.ts';
@@ -181,6 +183,11 @@ export default definePlugin<VfsIndexPluginConfig>({
       fullSearch: indexing.fullSearch,
       multimodal: indexing.multimodal,
       getStatusSummary: () => unitIndex.getStatusSummary(),
+      getPdfOutline: (fileId: string) => {
+        const row = getPdfOutlineJsonRow(vfsDb, fileId);
+        if (row === null) return null;
+        return parsePdfOutlinePayload(row.outlineJson, row.extractedText);
+      },
     };
     // Optional legacy KB view follows the same vector lifecycle.
     Object.defineProperty(vfsIndexService, 'legacyKb', {

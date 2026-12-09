@@ -149,6 +149,11 @@ vi.mock('@tanstack/react-virtual', () => ({
   },
 }));
 
+const mockStoredOutline = vi.hoisted(() => ({
+  getPdfOutline: vi.fn(async (): Promise<unknown> => null),
+}));
+vi.mock('@/api/vfsPdfProcessingApi', () => ({ getPdfOutline: mockStoredOutline.getPdfOutline }));
+
 vi.mock('react-pdf', () => {
   const Document: React.FC<{
     file: unknown;
@@ -632,6 +637,39 @@ describe('PDF Viewer OOD Regressions (G13 + G14)', () => {
       expect(mainComposer.result.current.getSelectedPagesContext?.()).toBeNull();
       mainComposer.unmount();
       independentComposer.unmount();
+    });
+
+    it('falls back to the stored text-derived outline when the PDF has no bookmarks', async () => {
+      mockState.documentBehavior.mode = 'text';
+      mockStoredOutline.getPdfOutline.mockResolvedValueOnce([
+        {
+          id: 'o1', title: '第一章 导论', level: 1, pageStart: 2, pageEnd: 4,
+          children: [{ id: 'o2', title: '问题的提出', level: 2, pageStart: 2, pageEnd: 3, children: [] }],
+        },
+      ]);
+
+      const { container } = render(
+        <EnhancedPdfViewer
+          data={new Uint8Array([37, 80, 68, 70])}
+          fileName="outline.pdf"
+          resourcePath="/tb_outline"
+          outlineFileId="file_outline"
+        />,
+      );
+
+      // pdf.js 没有自带书签 → 用后端落库的文本派生目录兜底
+      await waitFor(() => expect(mockStoredOutline.getPdfOutline).toHaveBeenCalledWith('file_outline'));
+
+      const panelToggle = container.querySelector<HTMLButtonElement>('.ds-pdf__toolbar-left button[aria-expanded]');
+      expect(panelToggle).toBeTruthy();
+      fireEvent.click(panelToggle!);
+
+      const outlineTab = container.querySelector<HTMLButtonElement>('.ds-pdf__sidebar-tab');
+      expect(outlineTab).toBeTruthy();
+      fireEvent.click(outlineTab!);
+
+      expect(await screen.findByText('第一章 导论')).toBeTruthy();
+      expect(screen.getByText('问题的提出')).toBeTruthy();
     });
   });
 });

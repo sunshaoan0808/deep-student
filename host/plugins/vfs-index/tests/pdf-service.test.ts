@@ -71,6 +71,7 @@ function runtime(overrides: Partial<PdfStageRuntime> = {}): PdfStageRuntime {
     },
     mediaTempDir: () => path.join(os.tmpdir(), 'media'),
     backfillMissingPreviews: () => 0,
+    backfillMissingOutlines: async () => 0,
     ...overrides,
   };
 }

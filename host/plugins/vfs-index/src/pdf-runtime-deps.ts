@@ -50,6 +50,8 @@ export interface PdfRuntimeFile {
   size: number | null;
   pageCount: number | null;
   extractedText: string | null;
+  /** Structural outline payload (`pdf-outline.ts`), rebuilt with the text. */
+  outlineJson: string | null;
   previewJson: string | null;
   ocrPagesJson: string | null;
   compressedBlobHash: string | null;

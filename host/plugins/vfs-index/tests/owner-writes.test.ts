@@ -22,6 +22,7 @@ import {
   updateCompressedBlobHashRow,
   updateExtractedTextRow,
   updateOcrPagesJsonRow,
+  updateOutlineJsonRow,
   updatePreviewJsonOnlyRow,
   updatePreviewJsonRow,
   updateProcessingStatusRow,
@@ -51,6 +52,7 @@ function ownerHarness(): {
   const repos = {
     files: {
       updatePdfExtractedText: record(fileCalls)('updatePdfExtractedText'),
+      updatePdfOutlineJson: record(fileCalls)('updatePdfOutlineJson'),
       updatePdfPreview: record(fileCalls)('updatePdfPreview'),
       updatePdfPreviewOnly: record(fileCalls)('updatePdfPreviewOnly'),
       updatePdfOcrPages: record(fileCalls)('updatePdfOcrPages'),
@@ -105,6 +107,8 @@ describe('L11 PDF/media owner writes', () => {
     const { db, fileCalls } = ownerHarness();
 
     updateExtractedTextRow(db, 'file_1', 'page text', 3);
+    updateExtractedTextRow(db, 'file_1', 'page text with outline', 4, '{"v":1}');
+    updateOutlineJsonRow(db, 'file_1', '{"v":1}');
     updatePreviewJsonRow(db, 'file_1', '{"pages":[]}', 3);
     updatePreviewJsonOnlyRow(db, 'file_1', '{"pages":[1]}');
     updateOcrPagesJsonRow(db, 'file_1', '["ocr"]');
@@ -117,6 +121,8 @@ describe('L11 PDF/media owner writes', () => {
 
     expect(fileCalls).toEqual([
       ['updatePdfExtractedText', [db, 'file_1', 'page text', 3]],
+      ['updatePdfExtractedText', [db, 'file_1', 'page text with outline', 4, '{"v":1}']],
+      ['updatePdfOutlineJson', [db, 'file_1', '{"v":1}']],
       ['updatePdfPreview', [db, 'file_1', '{"pages":[]}', 3]],
       ['updatePdfPreviewOnly', [db, 'file_1', '{"pages":[1]}']],
       ['updatePdfOcrPages', [db, 'file_1', '["ocr"]']],
@@ -168,6 +174,7 @@ describe('L11 PDF/media owner writes', () => {
       ['markProcessingRecovered', () => markRecoveredPendingRow(db, 'file_1')],
       ['setProcessingError', () => setProcessingErrorRow(db, 'file_1', 'boom', 1)],
       ['updatePdfExtractedText', () => updateExtractedTextRow(db, 'file_1', 'text', 1)],
+      ['updatePdfOutlineJson', () => updateOutlineJsonRow(db, 'file_1', '{}')],
       ['updatePdfPreview', () => updatePreviewJsonRow(db, 'file_1', '{}', 1)],
       ['updatePdfPreviewOnly', () => updatePreviewJsonOnlyRow(db, 'file_1', '{}')],
       ['updatePdfOcrPages', () => updateOcrPagesJsonRow(db, 'file_1', '[]')],

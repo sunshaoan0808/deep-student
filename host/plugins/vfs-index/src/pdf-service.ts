@@ -60,6 +60,8 @@ export interface PdfStageRuntime {
   }>;
   mediaTempDir(): string;
   backfillMissingPreviews(limit: number, scope?: BackfillScope): number;
+  /** Derived outline rebuild from stored text, plus typography when thin. */
+  backfillMissingOutlines(limit: number): Promise<number>;
 }
 
 /** Lets the service's `dispose()` stop and await the background preview render. */
@@ -455,6 +457,11 @@ export class PdfProcessingService {
       }
     }
     return recovered;
+  }
+
+  backfillMissingOutlines(limit = 200): Promise<number> {
+    if (this.runtime === undefined) return Promise.resolve(0);
+    return this.runtime.backfillMissingOutlines(limit);
   }
 
   backfillMissingPreviews(): number {

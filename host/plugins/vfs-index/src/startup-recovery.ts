@@ -29,7 +29,8 @@ interface StartupGateReader {
 const messageOf = (error: unknown): string => error instanceof Error ? error.message : String(error);
 
 export interface VfsIndexStartupRecoveryDeps {
-  pdf: Pick<PdfProcessingService, 'backfillMissingPreviews' | 'recoverStuckTasks'>;
+  pdf: Pick<PdfProcessingService, 'backfillMissingPreviews' | 'recoverStuckTasks'>
+    & Partial<Pick<PdfProcessingService, 'backfillMissingOutlines'>>;
   indexing: Pick<VfsIndexingApi, 'recoverStuckIndexing'>;
   logger: StartupRecoveryLog;
   spawnResume(fileIds: string[]): void;
@@ -42,6 +43,14 @@ export function runVfsIndexStartupRecovery(deps: VfsIndexStartupRecoveryDeps): v
   } catch (error) {
     logger.warn(`[AppSetup] Failed to schedule PDF preview backfill: ${messageOf(error)}`);
   }
+
+  // Fills `outline_json` for PDFs with a missing or outdated payload.  Runs in
+  // the background because the typography lane reads the PDF bytes.
+  void Promise.resolve()
+    .then(() => deps.pdf.backfillMissingOutlines?.())
+    .catch((error: unknown) => {
+      logger.warn(`[AppSetup] Failed to backfill PDF outlines: ${messageOf(error)}`);
+    });
 
   let recovered: string[] = [];
   try {

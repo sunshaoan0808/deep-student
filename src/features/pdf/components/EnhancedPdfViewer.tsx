@@ -5,6 +5,7 @@ import type { PDFDocumentProxy } from 'pdfjs-dist';
 import { useTranslation } from 'react-i18next';
 import { useVirtualizer } from '@tanstack/react-virtual';
 import { usePdfSettingsStore, type PdfFitMode } from '../stores/pdfSettingsStore';
+import { getPdfOutline, type StoredPdfOutlineNode } from '@/api/vfsPdfProcessingApi';
 import { useEventRegistry } from '@/hooks/useEventRegistry';
 import {
   canNavigateNext,
@@ -178,6 +179,30 @@ interface OutlineItem {
   items?: OutlineItem[];
 }
 
+/**
+ * 后端文本派生目录 → PDF.js 目录项形状。
+ *
+ * 这些条目没有 `dest`（不是文档内书签），页码在构建时直接写进 `pages`
+ * 路径映射，点击时由 `handleOutlineClick` 的预解析分支接管。
+ */
+function storedOutlineToItems(
+  nodes: readonly StoredPdfOutlineNode[],
+  pages: Map<string, number>,
+  prefix = '',
+): OutlineItem[] {
+  const items: OutlineItem[] = [];
+  nodes.forEach((node, index) => {
+    if (typeof node?.title !== 'string' || node.title.trim().length === 0) return;
+    const path = prefix ? `${prefix}.${index}` : `${index}`;
+    if (Number.isFinite(node.pageStart) && node.pageStart > 0) pages.set(path, node.pageStart);
+    const children = Array.isArray(node.children) && node.children.length > 0
+      ? storedOutlineToItems(node.children, pages, path)
+      : undefined;
+    items.push({ title: node.title, dest: null, items: children });
+  });
+  return items;
+}
+
 /** 搜索匹配结果（pageIndex 为 1-based 页码，matchIndex 为页内命中序号） */
 interface SearchMatch {
   pageIndex: number;
@@ -265,6 +290,8 @@ export interface EnhancedPdfViewerProps {
   /** P0 选区即上下文：源资源 id（tb_xxx/file_xxx），透传给 PdfSelectionActions。
    *  提供时划词条渲染「引用到聊天」（选区快照 + page locator 的结构化 contextRef）。 */
   selectionSourceId?: string;
+  /** 文件 ID（vfs files.id）。提供时：PDF 自带书签为空 → 用后端文本派生目录兜底。 */
+  outlineFileId?: string;
 }
 
 const ZOOM_LEVELS = [0.5, 0.75, 1.0, 1.25, 1.5, 2.0, 2.5, 3.0];
@@ -584,6 +611,7 @@ const EnhancedPdfViewerImpl: React.FC<EnhancedPdfViewerProps> = ({
   onBookmarksChange,
   onQuoteToChat,
   selectionSourceId,
+  outlineFileId,
 }) => {
   const { t } = useTranslation(['pdf', 'textbook', 'common', 'workbench']);
 
@@ -1335,7 +1363,22 @@ const EnhancedPdfViewerImpl: React.FC<EnhancedPdfViewerProps> = ({
     // 避免 100+ 节点目录在首屏加载或深页跳转时阻塞 PDF.js worker 渲染队列。
     // （点击目录项时 handleOutlineClick 本就支持按需即时解析 item.dest）
     pdf.getOutline().then((outlineItems) => {
-      if (!outlineItems || outlineItems.length === 0 || isStaleDoc()) return;
+      if (isStaleDoc()) return;
+      if (!outlineItems || outlineItems.length === 0) {
+        // 自带书签为空（排版工具导出/扫描件常见）：用抽取文本时落库的目录兜底。
+        // 页码在后端已算好（1-based），不需要再解析 dest。
+        if (outlineFileId) {
+          void getPdfOutline(outlineFileId).then((stored) => {
+            if (isStaleDoc() || !stored || stored.length === 0) return;
+            const pages = new Map<string, number>();
+            const items = storedOutlineToItems(stored, pages);
+            if (items.length === 0) return;
+            setOutline(items);
+            setOutlinePages(pages);
+          });
+        }
+        return;
+      }
       setOutline(outlineItems as OutlineItem[]);
 
       const flatEntries: Array<{ path: string; dest: OutlineItem['dest'] }> = [];
@@ -1398,7 +1441,7 @@ const EnhancedPdfViewerImpl: React.FC<EnhancedPdfViewerProps> = ({
     }).catch(() => {
       // 忽略目录加载错误
     });
-  }, [cancelOutlineResolution, scheduleIdle]);
+  }, [cancelOutlineResolution, scheduleIdle, outlineFileId]);
 
   // 旋转页面（顺时针 / 逆时针）
   const handleRotate = useCallback(() => {

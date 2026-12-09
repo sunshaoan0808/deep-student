@@ -31,6 +31,7 @@ afterEach(async () => {
 describe('SEC-E01 [W01] kernel ACL for Host commands', () => {
   it('SEC-E01 [W01] application commands are refused for a remote page in browser-content', () => {
     expect(acl.denial('save_setting', MAIN, false)).toBeNull();
+    expect(acl.denial('vfs_get_pdf_outline', MAIN, false)).toBeNull();
     expect(acl.denial('save_setting', REMOTE_CONTENT, false)).toBe('Command save_setting not allowed by ACL');
     expect(acl.denial('textbooks_add', REMOTE_CONTENT, false)).toBe('Command textbooks_add not allowed by ACL');
   });

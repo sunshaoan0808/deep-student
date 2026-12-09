@@ -51,6 +51,7 @@ export const mediaCommands = [
 export const pdfCommands = [
   'vfs_cancel_pdf_processing',
   'vfs_get_batch_pdf_processing_status',
+  'vfs_get_pdf_outline',
   'vfs_get_pdf_page_image',
   'vfs_get_pdf_processing_status',
   'vfs_list_pending_pdf_processing',
@@ -243,6 +244,20 @@ export function registerFilesAndMediaHandlers(
   };
   ctx.commands.register<{ fileId: string }>('vfs_get_pdf_processing_status', ({ fileId }) =>
     pdf.getPdfProcessingStatus(pdfDeps, fileId));
+  // 文本派生的结构化目录（抽取文本时落库）。PDF 自带书签为空时前端用它做兜底；
+  // null = 没有可用大纲（未抽取 / 无标题 / payload 与当前文本不匹配）。
+  ctx.commands.register<{ fileId: string }>('vfs_get_pdf_outline', (args) => {
+    const rec = assertObjectRecord(args, 'args');
+    const fileId = assertRequiredString(rec.fileId, 'fileId');
+    try {
+      pdf.validateFileIdAny(fileId);
+    } catch (error) {
+      // VfsError 直接抛会被 harness 包成 HandlerPanic（生产会退化成统一内部错误），
+      // 这里转成 CommandError 保留可读的拒绝消息。
+      throw new CommandError(error instanceof Error ? error.message : String(error));
+    }
+    return indexService.getPdfOutline?.(fileId) ?? null;
+  });
   ctx.commands.register<{ fileId: string }>('vfs_cancel_pdf_processing', (args) => {
     const rec = assertObjectRecord(args, 'args');
     assertRequiredString(rec.fileId, 'fileId');

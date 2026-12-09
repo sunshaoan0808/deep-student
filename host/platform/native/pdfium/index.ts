@@ -12,7 +12,7 @@
 import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { init, type WrappedPdfiumModule } from '@embedpdf/pdfium';
-import type { NativePdfium, PdfiumDocument, PdfiumPage } from './api.ts';
+import type { NativePdfium, PdfTextLine, PdfiumDocument, PdfiumPage } from './api.ts';
 import { pdfiumDiagnostics } from './diagnostics.ts';
 
 const FPDF_ANNOT = 0x01;
@@ -142,6 +142,82 @@ async function openDocument(bytes: Uint8Array, password: string | null | undefin
     }
   };
 
+  /**
+   * Line-level typography, read char-by-char from the text page.
+   *
+   * `FPDFText_GetBoundedText` only returns a flat string, so heading detection
+   * cannot see font size or weight.  Walking `FPDFText_CountChars` gives both,
+   * plus the char box needed to regroup the flat text into visual lines.
+   */
+  const textLines = (page: number): PdfTextLine[] => {
+    const textPage = module.FPDFText_LoadPage(page);
+    if (textPage === 0) throw new PdfiumError('PDF text page load failed');
+    // 4 doubles: left, right, bottom, top.  PDFium writes through these
+    // pointers on every call, so the buffer is reused for the whole page.
+    const boxBytes = 4 * 8;
+    const boxPointer = module.pdfium.wasmExports.malloc(boxBytes);
+    if (boxPointer === 0) {
+      module.FPDFText_ClosePage(textPage);
+      throw new PdfiumError('PDF text extraction failed (out of memory)');
+    }
+    try {
+      const count = module.FPDFText_CountChars(textPage);
+      if (count <= 0) return [];
+      const lines: PdfTextLine[] = [];
+      let current: { parts: string[]; size: number; weight: number; left: number; bottom: number } | null = null;
+      const flush = (): void => {
+        if (current === null) return;
+        const joined = current.parts.join('').trim();
+        if (joined.length > 0) {
+          lines.push({ text: joined, size: current.size, weight: current.weight, x: current.left });
+        }
+        current = null;
+      };
+
+      for (let index = 0; index < count; index += 1) {
+        const code = module.FPDFText_GetUnicode(textPage, index);
+        if (code === 0) continue;
+        // PDFium reports soft line breaks as control characters; they end a
+        // visual line just like a box jump does.
+        if (code === 0x0d || code === 0x0a) {
+          flush();
+          continue;
+        }
+        const weight = module.FPDFText_GetFontWeight(textPage, index);
+        module.FPDFText_GetCharBox(textPage, index, boxPointer, boxPointer + 8, boxPointer + 16, boxPointer + 24);
+        const view = new DataView((module.pdfium as unknown as { HEAPU8: Uint8Array }).HEAPU8.buffer, boxPointer, boxBytes);
+        const left = view.getFloat64(0, true);
+        const right = view.getFloat64(8, true);
+        const bottom = view.getFloat64(16, true);
+        const top = view.getFloat64(24, true);
+        // `FPDFText_GetFontSize` reports the font's base size (1.0 for text
+        // drawn through a scaling matrix), so the rendered glyph box is the
+        // only reliable size signal.
+        const height = Number.isFinite(top - bottom) ? Math.max(0, top - bottom) : 0;
+        const width = Number.isFinite(right - left) ? Math.max(0, right - left) : 0;
+        const char = String.fromCharCode(code);
+        const isBlank = char.trim().length === 0 || (width < 0.05 && height < 0.05);
+        const tolerance = Math.max(2, (current?.size ?? 0) * 0.6);
+
+        if (current !== null && Math.abs(bottom - current.bottom) > tolerance) {
+          flush();
+        }
+        if (current === null) {
+          current = { parts: [], size: 0, weight: 0, left, bottom };
+        }
+        current.parts.push(char);
+        if (!isBlank && height > current.size) current.size = height;
+        if (Number.isFinite(weight) && weight > current.weight) current.weight = weight;
+        if (Number.isFinite(left) && left < current.left) current.left = left;
+      }
+      flush();
+      return lines;
+    } finally {
+      module.pdfium.wasmExports.free(boxPointer);
+      module.FPDFText_ClosePage(textPage);
+    }
+  };
+
   const documentHandle: PdfiumDocument = {
     pageCount,
     async page(index: number): Promise<PdfiumPage> {
@@ -151,6 +227,9 @@ async function openDocument(bytes: Uint8Array, password: string | null | undefin
         height,
         async text() {
           return withPage(index, (page, pageWidth, pageHeight) => text(page, pageWidth, pageHeight));
+        },
+        async lines() {
+          return withPage(index, (page) => textLines(page));
         },
         async render(options) {
           const { width: targetWidth, height: targetHeight, annotations } = options;

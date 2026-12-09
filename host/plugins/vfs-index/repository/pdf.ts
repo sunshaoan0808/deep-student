@@ -109,6 +109,8 @@ export interface PdfRuntimeFileRow {
   size: number | null;
   pageCount: number | null;
   extractedText: string | null;
+  /** PageIndex-inspired structural outline payload; see `pdf-outline.ts`. */
+  outlineJson: string | null;
   previewJson: string | null;
   ocrPagesJson: string | null;
   compressedBlobHash: string | null;
@@ -117,7 +119,7 @@ export interface PdfRuntimeFileRow {
 export function getPdfRuntimeFileRow(db: SqlExecutor, fileId: string): PdfRuntimeFileRow | null {
   const row = db.get(
     `SELECT id, resource_id, blob_hash, mime_type, file_name, size, page_count,
-            extracted_text, preview_json, ocr_pages_json, compressed_blob_hash
+            extracted_text, outline_json, preview_json, ocr_pages_json, compressed_blob_hash
      FROM files WHERE id = ?1`,
     [fileId],
   );
@@ -131,6 +133,7 @@ export function getPdfRuntimeFileRow(db: SqlExecutor, fileId: string): PdfRuntim
     size: nullableInteger(row['size']),
     pageCount: nullableInteger(row['page_count']),
     extractedText: nullableText(row['extracted_text']),
+    outlineJson: nullableText(row['outline_json']),
     previewJson: nullableText(row['preview_json']),
     ocrPagesJson: nullableText(row['ocr_pages_json']),
     compressedBlobHash: nullableText(row['compressed_blob_hash']),
@@ -142,10 +145,41 @@ export function updateExtractedTextRow(
   fileId: string,
   extractedText: string,
   pageCount: number | null,
+  outlineJson?: string | null,
+): void {
+  // Omit the trailing argument entirely when there is no outline so the
+  // legacy call shape stays observable to the table-owner forwarding tests.
+  const write = requirePdfFileOwnerMethod(pdfFileOwnerWrites(db), 'updatePdfExtractedText');
+  if (outlineJson === undefined) {
+    write(db, fileId, extractedText, pageCount);
+    return;
+  }
+  write(db, fileId, extractedText, pageCount, outlineJson);
+}
+
+export function updateOutlineJsonRow(
+  db: SqlExecutor,
+  fileId: string,
+  outlineJson: string | null,
 ): void {
   requirePdfFileOwnerMethod(
-    pdfFileOwnerWrites(db), 'updatePdfExtractedText',
-  )(db, fileId, extractedText, pageCount);
+    pdfFileOwnerWrites(db), 'updatePdfOutlineJson',
+  )(db, fileId, outlineJson);
+}
+
+export function getPdfOutlineJsonRow(db: SqlExecutor, fileId: string): {
+  outlineJson: string | null;
+  extractedText: string | null;
+} | null {
+  const row = db.get(
+    'SELECT outline_json, extracted_text FROM files WHERE id = ?1',
+    [fileId],
+  );
+  if (row === undefined) return null;
+  return {
+    outlineJson: nullableText(row['outline_json']),
+    extractedText: nullableText(row['extracted_text']),
+  };
 }
 
 export function updatePreviewJsonRow(
@@ -218,6 +252,52 @@ export function listPdfIdsMissingPreview(db: SqlExecutor, limit: number): string
      LIMIT ?1`,
     [limit],
   ).map((row) => text(row['id']));
+}
+
+/**
+ * PDFs whose stored outline is missing or built by an older payload version.
+ * Stale rows are rebuilt from `extracted_text`, so a version bump refreshes
+ * outlines without touching the PDFs themselves.
+ */
+export function listPdfIdsMissingOutline(db: SqlExecutor, limit: number, version: number): string[] {
+  return db.all<Row>(
+    `SELECT id FROM files
+     WHERE mime_type = 'application/pdf'
+       AND extracted_text IS NOT NULL
+       AND length(extracted_text) > 0
+       AND (
+         outline_json IS NULL
+         OR json_valid(outline_json) = 0
+         OR json_extract(outline_json, '$.v') IS NOT ?2
+       )
+     ORDER BY created_at
+     LIMIT ?1`,
+    [limit, version],
+  ).map((row) => text(row['id']));
+}
+
+export interface PdfOutlineSourceRow {
+  extractedText: string | null;
+  outlineJson: string | null;
+  /** Blob handle, so the backfill can read typography for the heading lane. */
+  blobHash: string | null;
+}
+
+/** Reads the columns the outline backfill needs (text, payload, blob handle). */
+export function getPdfOutlineSourceRow(db: SqlExecutor, fileId: string): PdfOutlineSourceRow | null {
+  const row = db.get<Row>(
+    'SELECT extracted_text, outline_json, blob_hash FROM files WHERE id = ?1',
+    [fileId],
+  );
+  if (row === undefined || row === null) return null;
+  const extracted = row['extracted_text'];
+  const outline = row['outline_json'];
+  const blobHash = row['blob_hash'];
+  return {
+    extractedText: typeof extracted === 'string' ? extracted : null,
+    outlineJson: typeof outline === 'string' ? outline : null,
+    blobHash: typeof blobHash === 'string' ? blobHash : null,
+  };
 }
 
 export interface FileOcrSourceRow {
