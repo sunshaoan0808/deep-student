@@ -48,6 +48,7 @@ export const ALLOWED_ROOT_FILES = new Set([
   'README_CN.md',
   'eslint.config.js',
   'index.html',
+  'issues.md',
   'package-lock.json',
   'package.json',
   'postcss.config.js',
