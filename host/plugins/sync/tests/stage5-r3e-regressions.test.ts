@@ -1430,20 +1430,33 @@ it.each(relationTables.flatMap(entry => ['edited', 'sibling', 'neither'].map(tim
   } finally { storage.dispose(); peer.dispose(); }
 });
 
-function ensureTagFetched(tag: string): void {
+function ensureTagFetched(tag: string): boolean {
   try {
     execFileSync('git', ['rev-parse', '--verify', `${tag}^{commit}`], { stdio: 'ignore' });
+    return true;
   } catch {
+    // A fork may not carry the upstream release tag. Distinguish that from a
+    // transport failure so genuinely broken git connectivity still fails loudly.
+    try {
+      execFileSync('git', ['ls-remote', '--exit-code', '--tags', 'origin', `refs/tags/${tag}`], {
+        encoding: 'utf8',
+        stdio: ['ignore', 'pipe', 'pipe'],
+      });
+    } catch (error) {
+      if ((error as { status?: number }).status === 2) return false;
+      throw error;
+    }
     execFileSync('git', ['fetch', '--no-tags', '--depth=1', 'origin', `refs/tags/${tag}:refs/tags/${tag}`], {
       stdio: 'pipe',
     });
+    return true;
   }
 }
 
 async function loadReleasedSync() {
   // Run the actual released modules, including their wire parser, routing and
   // conflict resolver, independently from the code under test.
-  ensureTagFetched('v0.20.17');
+  if (!ensureTagFetched('v0.20.17')) return null;
   const scratch = join(process.cwd(), 'tmp');
   mkdirSync(scratch, { recursive: true });
   const dir = mkdtempSync(join(scratch, 'sync-v02017-'));
@@ -1464,8 +1477,12 @@ async function loadReleasedSync() {
   };
 }
 
-it('reads v0.20.17 tag snapshot metadata across colon, object and array keys', async () => {
+it('reads v0.20.17 tag snapshot metadata across colon, object and array keys', async ({ skip }) => {
   const legacy = await loadReleasedSync();
+  if (!legacy) {
+    skip();
+    return;
+  }
   const sender = await migratedStorage();
   const receiver = await migratedStorage();
   try {
@@ -1511,8 +1528,12 @@ it('reads v0.20.17 tag snapshot metadata across colon, object and array keys', a
   }
 });
 
-it('does not re-export an annotation after a released file import deletes and recreates its tag', async () => {
+it('does not re-export an annotation after a released file import deletes and recreates its tag', async ({ skip }) => {
   const legacy = await loadReleasedSync();
+  if (!legacy) {
+    skip();
+    return;
+  }
   const sender = await migratedStorage();
   const receiver = await migratedStorage();
   const freshPeer = await migratedStorage();
@@ -1562,8 +1583,12 @@ it('does not re-export an annotation after a released file import deletes and re
   }
 });
 
-it('protects unsynced mistake relations in the actual v0.20.17 file importer', async () => {
+it('protects unsynced mistake relations in the actual v0.20.17 file importer', async ({ skip }) => {
   const legacy = await loadReleasedSync();
+  if (!legacy) {
+    skip();
+    return;
+  }
   const sender = await migratedStorage();
   const receiver = await migratedStorage();
   try {
