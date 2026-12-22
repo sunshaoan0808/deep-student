@@ -99,34 +99,3 @@ jobs:
           path: ${{ runner.temp }}/migration-reports/
           retention-days: 30
 
-  notify:
-    name: Report nightly outcome
-    needs: fixtures
-    if: always() && !cancelled()
-    runs-on: ubuntu-22.04
-    timeout-minutes: 5
-    permissions:
-      contents: read
-      issues: write
-    steps:
-      - env:
-          GH_TOKEN: ${{ github.token }}
-          GH_REPO: ${{ github.repository }}
-          RESULT: ${{ needs.fixtures.result }}
-          FULL: ${{ needs.fixtures.outputs.full }}
-          SCALE: ${{ needs.fixtures.outputs.scale }}
-          RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
-        run: |
-          LABEL=migration-nightly-failure
-          NUMBER=$(gh issue list --state open --label "$LABEL" --json number --jq '.[0].number // empty')
-          if [ "$RESULT" = failure ]; then
-            BODY="Migration nightly failed: $RUN_URL (full=$FULL, scale=$SCALE)"
-            if [ -n "$NUMBER" ]; then
-              gh issue comment "$NUMBER" --body "$BODY"
-            else
-              gh label create "$LABEL" --color D93F0B --force
-              gh issue create --title 'Migration nightly failed' --label "$LABEL" --body "$BODY"
-            fi
-          elif [ "$RESULT" = success ] && [ "$FULL" = true ] && [ "$SCALE" = true ] && [ -n "$NUMBER" ]; then
-            gh issue close "$NUMBER" --reason completed --comment "All fixture tiers recovered: $RUN_URL"
-          fi
